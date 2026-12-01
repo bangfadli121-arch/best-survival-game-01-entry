@@ -9,19 +9,21 @@
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import {
-  craftRecipe, createWorld, eatFood, EVENT_CHOP, EVENT_CRAFT, EVENT_EAT,
-  EVENT_HOWL, EVENT_HURT, EVENT_OVER, EVENT_PICKUP, EVENT_SWING, EVENT_WIN, updateWorld,
+  craftRecipe, createWorld, cycleWeapon, eatFood, EVENT_BEAR, EVENT_CHOP, EVENT_CRAFT, EVENT_EAT,
+  EVENT_HOWL, EVENT_HURT, EVENT_OVER, EVENT_PICKUP, EVENT_SLAY, EVENT_SWING, EVENT_SWORD_HIT,
+  EVENT_SWORD_SWING, EVENT_WIN, updateWorld,
 } from './world.js';
 import {
-  ACTION_BUILD, ACTION_CONFIRM, ACTION_EAT, ACTION_PAUSE, createInput,
+  ACTION_BUILD, ACTION_CONFIRM, ACTION_EAT, ACTION_MUTE, ACTION_PAUSE, ACTION_WEAPON, createInput,
 } from './input.js';
 import {
-  createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN,
+  buildMenuRect, createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN,
 } from './render.js';
 import { stageShot } from './shots.js';
 import {
-  ensureAudio, playChop, playClick, playCraft, playEat, playHowl, playHurt,
-  playPickup, playSwing, playWin,
+  ensureAudio, isMuted, playBearGrowl, playBgmNote, playChop, playClick, playCraft,
+  playCrackle, playEat, playHowl, playHurt, playPickup, playSlay, playSwing,
+  playSwordHit, playSwordSwing, playWin, startNightDrone, stopNightDrone, toggleMute,
 } from './audio.js';
 import { RECIPES } from './config.js';
 
@@ -62,6 +64,10 @@ function playEventSounds(world) {
   for (const event of world.events) {
     if (event === EVENT_CHOP) playChop();
     else if (event === EVENT_SWING) playSwing();
+    else if (event === EVENT_SWORD_SWING) playSwordSwing();
+    else if (event === EVENT_SWORD_HIT) playSwordHit();
+    else if (event === EVENT_SLAY) playSlay();
+    else if (event === EVENT_BEAR) playBearGrowl();
     else if (event === EVENT_PICKUP) playPickup();
     else if (event === EVENT_CRAFT) playCraft();
     else if (event === EVENT_HURT) playHurt();
@@ -70,6 +76,45 @@ function playEventSounds(world) {
     else if (event === EVENT_WIN) playWin();
   }
   world.events.length = 0;
+}
+
+// --- background music: calm plucks by day, tense drone + low notes at night ---
+const DAY_NOTES = [523, 587, 659, 784, 880];
+const NIGHT_NOTES = [110, 116.5, 98, 123.5];
+let bgmTimer = 0;
+let droneOn = false;
+let crackleTimer = 0;
+
+function tickAmbience(world, delta) {
+  // Night drone follows the night itself.
+  if (world.isNight && !droneOn) {
+    startNightDrone();
+    droneOn = true;
+  } else if (!world.isNight && droneOn) {
+    stopNightDrone();
+    droneOn = false;
+  }
+  // Fire crackle when standing near a lit campfire.
+  const nearFire = world.campfires.some((f) => f.lit
+    && Math.hypot(f.x - world.player.x, f.y - world.player.y) < 200);
+  if (nearFire) {
+    crackleTimer -= delta;
+    if (crackleTimer <= 0) {
+      crackleTimer = 0.25 + Math.random() * 0.65;
+      playCrackle();
+    }
+  }
+  // BGM: one soft note every couple of seconds (silent while muted).
+  bgmTimer -= delta;
+  if (bgmTimer <= 0 && !isMuted()) {
+    if (world.isNight) {
+      bgmTimer = 3.5 + Math.random() * 2;
+      playBgmNote(NIGHT_NOTES[Math.floor(Math.random() * NIGHT_NOTES.length)], 'sawtooth', 0.045);
+    } else {
+      bgmTimer = 2 + Math.random() * 1.6;
+      playBgmNote(DAY_NOTES[Math.floor(Math.random() * DAY_NOTES.length)], 'triangle', 0.06);
+    }
+  }
 }
 
 // --- staged screenshot scenes: no loop, just the frame ---
@@ -121,6 +166,15 @@ if (shot) {
           world.buildOpen = !world.buildOpen;
           playClick();
         }
+        if (input.wasPressed(ACTION_MUTE)) {
+          world.muted = toggleMute();
+          world.message = world.muted ? 'Sound muted (M to unmute)' : 'Sound on';
+          world.messageTimer = 2;
+        }
+        if (input.wasPressed(ACTION_WEAPON)) {
+          cycleWeapon(world);
+          playClick();
+        }
         const hot = input.hotbarPressed();
         if (world.buildOpen && hot >= 1 && hot <= RECIPES.length) {
           world.buildSelected = hot - 1;
@@ -136,11 +190,10 @@ if (shot) {
         }
         if (world.buildOpen && input.mouseClicked()) {
           const m = input.mouse();
-          const menuX = (1280 - 560) / 2;
-          const menuY = (720 - 330) / 2;
+          const { x: menuX, y: menuY, w: menuW } = buildMenuRect();
           for (let i = 0; i < RECIPES.length; i += 1) {
-            const ry = menuY + 78 + i * 58;
-            if (m.x >= menuX + 18 && m.x <= menuX + 560 - 18 && m.y >= ry && m.y <= ry + 50) {
+            const ry = menuY + 80 + i * 58;
+            if (m.x >= menuX + 18 && m.x <= menuX + menuW - 18 && m.y >= ry && m.y <= ry + 50) {
               world.buildSelected = i;
               if (craftRecipe(world, RECIPES[i].id)) world.buildOpen = false;
               break;
@@ -156,6 +209,7 @@ if (shot) {
           }
           playEventSounds(world);
         }
+        tickAmbience(world, delta);
         if (world.over) {
           screen = SCREEN_OVER;
           saveBestIfBeaten();
