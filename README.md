@@ -1,6 +1,10 @@
 # Emberwood: Survive 5 Nights
 
-A top-down 2D canvas survival game for the make.fun competition
+[![make.fun · best-survival-game-20261130-2200](https://make.fun/badge/best-survival-game-20261130-2200.svg)](https://make.fun/bounty/best-survival-game-20261130-2200?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
+[![rank](https://make.fun/badge/best-survival-game-20261130-2200/bangfadli121-arch/best-survival-game-01-entry/rank.svg)](https://make.fun/bounty/best-survival-game-20261130-2200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
+[![reward](https://make.fun/badge/best-survival-game-20261130-2200/bangfadli121-arch/best-survival-game-01-entry/reward.svg)](https://make.fun/bounty/best-survival-game-20261130-2200?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
+
+A top-down 2D canvas survival game for the [make.fun competition](https://make.fun/bounty/best-survival-game-20261130-2200)
 **best-survival-game-20261130-2200** ($100, free entry).
 
 Gather wood (chop trees), stone (mine rocks), berries (berry bushes) and
@@ -14,9 +18,9 @@ all 5 nights to win.
 - Day 75 s / night 45 s. Fixed 1280x720 arena, no scrolling.
 - Controls: WASD / arrows move, mouse click or Space swings the axe,
   1-5 hotbar, E eat, B build menu, P pause, R restart after an ending.
-- Art is all canvas-drawn (no image files): saturated grass, round-canopy
-  trees, a straw-hatted character with an axe and walk bob, campfire and
-  torch radial glow, night overlay with stars.
+- Art: 8 hand-made pixel sprites (oak, pine, player, wolf, rock, bush,
+  fiber, campfire) in `game/assets/`, drawn on the canvas with a flickering
+  campfire, rising embers, daytime butterflies and night fireflies.
 - Sound is all WebAudio synthesis (no audio files).
 
 ## Play locally
@@ -43,6 +47,7 @@ Screenshots are staged deterministically with `?shot=cover|night|build|title&see
 - `game/src/input.js` — keyboard + mouse
 - `game/src/world.js` — simulation: gathering, crafting, wolves, hunger, day/night
 - `game/src/render.js` — all canvas drawing + HUD + menus
+- `game/assets/` — 8 pixel sprites (oak, pine, player, wolf, rock, bush, fiber, campfire)
 - `game/src/audio.js` — WebAudio synth effects
 - `game/src/shots.js` — deterministic screenshot scenes
 - `game/src/main.js` — boot + fixed-step loop + screens
