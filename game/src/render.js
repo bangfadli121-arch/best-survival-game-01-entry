@@ -1230,16 +1230,16 @@ function drawChest(ctx, chest, state, index) {
   groundShadow(ctx, chest.x, chest.y + 6, 24, 6, 0.36);
   const x = chest.x - 22;
   const y = chest.y - 14;
-  // Warm glow spilling out of an open chest.
-  if (open) {
-    const g = ctx.createRadialGradient(chest.x, chest.y - 8, 4, chest.x, chest.y - 8, 40);
-    g.addColorStop(0, 'rgba(255,190,60,0.35)');
-    g.addColorStop(1, 'rgba(255,190,60,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(chest.x, chest.y - 8, 40, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  // v4.9 golden chest: warm light always spills from the slightly ajar
+  // lid — soft when closed, bright when open. Never neon, never a blob.
+  const glowA = open ? 0.35 : 0.16;
+  const g = ctx.createRadialGradient(chest.x, chest.y - 8, 4, chest.x, chest.y - 8, 52);
+  g.addColorStop(0, `rgba(255,190,60,${glowA})`);
+  g.addColorStop(1, 'rgba(255,190,60,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(chest.x, chest.y - 8, 52, 0, Math.PI * 2);
+  ctx.fill();
   // Body: warm wood planks with a dark edge.
   const bg = ctx.createLinearGradient(x, y, x, y + 30);
   bg.addColorStop(0, '#8d6e63');
@@ -1261,10 +1261,20 @@ function drawChest(ctx, chest, state, index) {
   ctx.moveTo(x + 29, y + 2);
   ctx.lineTo(x + 29, y + 28);
   ctx.stroke();
-  // Lid: gold-trimmed, tilted open when this chest is open.
+  // Light spilling from the ajar lid: a thin gold wedge under the lid.
+  ctx.fillStyle = 'rgba(255,205,90,0.55)';
+  ctx.beginPath();
+  ctx.moveTo(chest.x - 18, y + 2);
+  ctx.lineTo(chest.x + 18, y + 2);
+  ctx.lineTo(chest.x + 14, y + 8);
+  ctx.lineTo(chest.x - 14, y + 8);
+  ctx.closePath();
+  ctx.fill();
+  // Lid: gold-trimmed, always slightly ajar (light spills out), tilted
+  // further open when this chest is open.
   ctx.save();
   ctx.translate(chest.x, y + 2);
-  if (open) ctx.rotate(-0.5);
+  ctx.rotate(open ? -0.5 : -0.16);
   ctx.fillStyle = '#a67c44';
   panel(ctx, -22, -10, 44, 12, 5);
   ctx.fill();
@@ -1272,15 +1282,33 @@ function drawChest(ctx, chest, state, index) {
   ctx.lineWidth = 2;
   panel(ctx, -22, -10, 44, 12, 5);
   ctx.stroke();
-  ctx.fillStyle = 'rgba(255,214,122,0.85)';
-  ctx.fillRect(-22, -2, 44, 2);
+  ctx.fillStyle = 'rgba(255,214,122,0.95)';
+  ctx.fillRect(-22, -2, 44, 3);
   ctx.restore();
+  // Gold corner studs on the body.
+  ctx.fillStyle = '#ffd54f';
+  for (const [sx, sy] of [[x + 4, y + 5], [x + 40, y + 5], [x + 4, y + 25], [x + 40, y + 25]]) {
+    ctx.beginPath();
+    ctx.arc(sx, sy, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Gold clasp.
   ctx.fillStyle = '#ffd54f';
   ctx.fillRect(chest.x - 3, chest.y + 2, 6, 7);
   ctx.strokeStyle = 'rgba(74,47,24,0.8)';
   ctx.lineWidth = 1;
   ctx.strokeRect(chest.x - 3, chest.y + 2, 6, 7);
+  // Rising gold sparkles, deterministic on world time so staged shots
+  // stay stable: three motes drifting up off the lid, fading as they rise.
+  for (let i = 0; i < 3; i += 1) {
+    const h = hash(index * 7 + i * 13 + 3);
+    const ph = (state.time * 0.45 + h) % 1;
+    const sx = chest.x + Math.sin(h * 20 + state.time * 0.8) * 9;
+    const sy = chest.y - 12 - ph * 26;
+    ctx.globalAlpha = (1 - ph) * 0.85;
+    circle(ctx, sx, sy, 1.6 + h, '#ffd54f');
+  }
+  ctx.globalAlpha = 1;
 }
 
 /** "F — Open Chest" prompt above a nearby closed chest. Drawn last in the
@@ -1456,19 +1484,65 @@ function drawItemIcon(ctx, id, cx, cy) {
     ctx.lineTo(6, 0);
     ctx.lineTo(-2 + Math.cos(1.1) * 13, Math.sin(1.1) * 13);
     ctx.stroke();
+  } else if (id === 'golden_apple') {
+    // A golden apple: warm gold gradient, shine, stem + leaf.
+    const g = ctx.createRadialGradient(-3, -4, 1, 0, 0, 13);
+    g.addColorStop(0, '#fff176');
+    g.addColorStop(0.45, '#ffb300');
+    g.addColorStop(1, '#ff8f00');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 1, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(120,60,0,0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.beginPath();
+    ctx.ellipse(-4, -4, 3.5, 2, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#6d4c41';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.quadraticCurveTo(1, -13, 3, -14);
+    ctx.stroke();
+    ctx.fillStyle = '#43a047';
+    ctx.beginPath();
+    ctx.ellipse(6, -11, 4.5, 2.2, -0.5, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
+}
+
+/** Tiny golden apple for the HUD chip: gold orb + leaf, no emoji. */
+function drawMiniApple(ctx, cx, cy) {
+  const g = ctx.createRadialGradient(cx - 2, cy - 2, 1, cx, cy, 7);
+  g.addColorStop(0, '#fff176');
+  g.addColorStop(0.5, '#ffb300');
+  g.addColorStop(1, '#ff8f00');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120,60,0,0.55)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#43a047';
+  ctx.beginPath();
+  ctx.ellipse(cx + 4, cy - 6, 3, 1.6, -0.5, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 /** Inventory panel geometry: two 4x4 grids (pack left, chest right) on one
  * dark glass panel. Shared by the painter and the click hit-test so the
  * cells always line up. */
-const INV_ITEMS = ['wood', 'stone', 'berries', 'fiber', 'torch', 'meal', 'sword', 'spear', 'bow'];
+const INV_ITEMS = ['wood', 'stone', 'berries', 'fiber', 'torch', 'meal', 'sword', 'spear', 'bow', 'golden_apple'];
 const INV_LABELS = {
   wood: 'Wood', stone: 'Stone', berries: 'Berries', fiber: 'Fiber', torch: 'Torch',
-  meal: 'Meal', sword: 'Sword', spear: 'Spear', bow: 'Bow',
+  meal: 'Meal', sword: 'Sword', spear: 'Spear', bow: 'Bow', golden_apple: 'Golden Apple',
 };
-const CHEST_ITEMS = ['wood', 'stone', 'berries', 'fiber', 'torch', 'meal'];
+const CHEST_ITEMS = ['wood', 'stone', 'berries', 'fiber', 'torch', 'meal', 'golden_apple'];
 const INV_CELL = 60;
 const INV_GAP = 8;
 
@@ -1488,9 +1562,9 @@ export function inventoryLayout(state) {
     w: INV_CELL,
     h: INV_CELL,
   }));
-  const backpack = cells(gx0, [...INV_ITEMS, null, null, null, null, null, null, null]);
+  const backpack = cells(gx0, [...INV_ITEMS, null, null, null, null, null, null]);
   const chest = state.chestOpen >= 0
-    ? cells(gx1, [...CHEST_ITEMS, null, null, null, null, null, null, null, null, null, null])
+    ? cells(gx1, [...CHEST_ITEMS, null, null, null, null, null, null, null, null, null])
     : [];
   return { x, y, w, h, gx0, gx1, gy, backpack, chest };
 }
@@ -1524,7 +1598,7 @@ function drawInvGrid(ctx, cells, counts) {
     if (!c.id) continue;
     drawItemIcon(ctx, c.id, c.x + c.w / 2, c.y + c.h / 2 - 6);
     ctx.textAlign = 'center';
-    ctx.font = 'bold 9px ' + FONT;
+    ctx.font = INV_LABELS[c.id].length > 8 ? 'bold 8px ' + FONT : 'bold 9px ' + FONT;
     ctx.fillStyle = PALETTE.muted;
     ctx.fillText(INV_LABELS[c.id], c.x + c.w / 2, c.y + c.h - 6);
     const n = counts[c.id] || 0;
@@ -1583,8 +1657,20 @@ function drawInventoryPanel(ctx, state) {
     ctx.textAlign = 'center';
     ctx.font = '12px ' + FONT;
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText('Weapons stay on you — only resources go in the chest  •  I to close', FIELD.width / 2, L.y + L.h - 16);
+    ctx.fillText('Click the Golden Apple to eat it (+50 HP)  •  I to close', FIELD.width / 2, L.y + L.h - 16);
   }
+}
+
+/** v4.9 boss moment: a warm orange vignette that flares when THE ALPHA
+ * spawns and fades within a second. World layer only — never the HUD. */
+function drawBossMoment(ctx, state) {
+  const a = Math.max(0, Math.min(1, (state.bossMoment || 0) / 0.9));
+  if (a <= 0) return;
+  const g = ctx.createRadialGradient(640, 360, 260, 640, 360, 720);
+  g.addColorStop(0, 'rgba(255,90,20,0)');
+  g.addColorStop(1, `rgba(255,90,20,${0.30 * a})`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, FIELD.width, FIELD.height);
 }
 
 /** The boss's nameplate: "PACK LEADER" in gold over a wide HP bar, drawn in
@@ -2385,23 +2471,29 @@ function drawHUD(ctx, state, screen) {
     ['🌾', state.inv.fiber],
     ['🔥', state.inv.torch],
     ['🍲', state.inv.meal],
+    ['golden_apple', state.inv.golden_apple || 0],
   ];
-  let chipX = 1056;
+  let chipX = 1052;
   for (const [icon, count] of chips) {
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    panel(ctx, chipX, topY + 12, 30, 32, 6);
+    panel(ctx, chipX, topY + 12, 28, 32, 6);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,214,122,0.3)';
+    ctx.strokeStyle = icon === 'golden_apple' ? 'rgba(255,213,79,0.8)' : 'rgba(255,214,122,0.3)';
     ctx.lineWidth = 1;
-    panel(ctx, chipX, topY + 12, 30, 32, 6);
+    panel(ctx, chipX, topY + 12, 28, 32, 6);
     ctx.stroke();
     ctx.textAlign = 'center';
-    ctx.font = '13px ' + FONT;
-    ctx.fillStyle = PALETTE.text;
-    ctx.fillText(icon, chipX + 15, topY + 23);
+    if (icon === 'golden_apple') {
+      drawMiniApple(ctx, chipX + 14, topY + 23);
+    } else {
+      ctx.font = '13px ' + FONT;
+      ctx.fillStyle = PALETTE.text;
+      ctx.fillText(icon, chipX + 14, topY + 23);
+    }
     ctx.font = 'bold 11px ' + FONT;
-    ctx.fillText(String(count), chipX + 15, topY + 37);
-    chipX += 34;
+    ctx.fillStyle = icon === 'golden_apple' ? '#ffd54f' : PALETTE.text;
+    ctx.fillText(String(count), chipX + 14, topY + 37);
+    chipX += 31;
   }
 
   // --- day progress bar under the top bar: fills toward nightfall / dawn ---
@@ -2581,7 +2673,16 @@ function drawHUD(ctx, state, screen) {
     ctx.font = 'bold 15px ' + FONT;
     ctx.textAlign = 'center';
     const w = ctx.measureText(state.message).width + 32;
-    glassPanel(ctx, (FIELD.width - w) / 2, 82, w, 30, 8);
+    // v4.9: during the boss moment the banner glows gold for a second.
+    if (state.bossMoment > 0) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(255,170,40,0.9)';
+      ctx.shadowBlur = 24;
+      glassPanel(ctx, (FIELD.width - w) / 2, 82, w, 30, 8);
+      ctx.restore();
+    } else {
+      glassPanel(ctx, (FIELD.width - w) / 2, 82, w, 30, 8);
+    }
     ctx.fillStyle = PALETTE.text;
     ctx.fillText(state.message, FIELD.width / 2, 97);
   }
@@ -2963,6 +3064,8 @@ export function createRenderer(canvas) {
       for (let i = 0; i < state.chests.length; i += 1) {
         if (state.chestOpen !== i) drawChestPrompt(ctx, state.chests[i], state);
       }
+      // v4.9 boss moment vignette, over the world but under the HUD.
+      drawBossMoment(ctx, state);
       ctx.restore();
 
       if (screen === SCREEN_TITLE) {
