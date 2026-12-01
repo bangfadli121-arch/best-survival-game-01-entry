@@ -9,7 +9,7 @@
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import {
-  craftRecipe, createWorld, cycleWeapon, eatFood, EVENT_BEAR, EVENT_CHOP, EVENT_CRAFT, EVENT_EAT,
+  craftRecipe, createWorld, cycleWeapon, eatFood, EVENT_BEAR, EVENT_BOSS, EVENT_BOW, EVENT_CHOP, EVENT_CRAFT, EVENT_EAT,
   EVENT_HOWL, EVENT_HURT, EVENT_OVER, EVENT_PICKUP, EVENT_SLAY, EVENT_SWING, EVENT_SWORD_HIT,
   EVENT_SWORD_SWING, EVENT_WIN, updateWorld,
 } from './world.js';
@@ -21,7 +21,7 @@ import {
 } from './render.js';
 import { stageShot } from './shots.js';
 import {
-  ensureAudio, isMuted, playBearGrowl, playBgmNote, playChop, playClick, playCraft,
+  ensureAudio, isMuted, playBearGrowl, playBgmNote, playBow, playChop, playClick, playCraft,
   playCrackle, playEat, playHowl, playHurt, playPickup, playSlay, playSwing,
   playSwordHit, playSwordSwing, playWin, startNightDrone, stopNightDrone, toggleMute,
 } from './audio.js';
@@ -68,6 +68,8 @@ function playEventSounds(world) {
     else if (event === EVENT_SWORD_HIT) playSwordHit();
     else if (event === EVENT_SLAY) playSlay();
     else if (event === EVENT_BEAR) playBearGrowl();
+    else if (event === EVENT_BOSS) playBearGrowl();
+    else if (event === EVENT_BOW) playBow();
     else if (event === EVENT_PICKUP) playPickup();
     else if (event === EVENT_CRAFT) playCraft();
     else if (event === EVENT_HURT) playHurt();
