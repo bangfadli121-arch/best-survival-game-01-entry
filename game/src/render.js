@@ -1086,6 +1086,18 @@ function drawHUD(ctx, state, screen) {
   ctx.font = 'bold 11px ' + FONT;
   ctx.textAlign = 'center';
   ctx.fillText(`${state.isNight ? 'NIGHT' : 'DAY'} ${state.day} — ${next}`, cx, topY + 50);
+  // Night pips: one small moon per night, filled gold for each night survived.
+  const nightsDone = state.won ? NIGHTS_TO_WIN : state.day - 1;
+  for (let i = 0; i < NIGHTS_TO_WIN; i += 1) {
+    const px = 482 + i * 17;
+    ctx.beginPath();
+    ctx.arc(px, topY + 28, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = i < nightsDone ? '#ffeb3b' : 'rgba(255,248,231,0.22)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,235,59,0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
   // Objective, right of centre.
   ctx.textAlign = 'left';
   ctx.font = 'bold 13px ' + FONT;
