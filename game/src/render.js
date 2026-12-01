@@ -60,6 +60,50 @@ function drawSprite(ctx, img, cx, feetY, h) {
   ctx.drawImage(img, cx - w / 2, feetY - h, w, h);
 }
 
+/** Outlined sprite variants (Forager-style dark outline, 2px): the dark
+ * silhouette is drawn in 8 directions behind the sprite, cached once per
+ * sprite name so the per-frame cost is one drawImage. */
+const OUTLINE_CACHE = {};
+const OUTLINE_COLOR = '#14210e';
+function outlinedSprite(name) {
+  const img = spriteReady(name);
+  if (!img) return null;
+  if (OUTLINE_CACHE[name]) return OUTLINE_CACHE[name];
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const sil = document.createElement('canvas');
+  sil.width = w;
+  sil.height = h;
+  const sctx = sil.getContext('2d');
+  sctx.drawImage(img, 0, 0);
+  sctx.globalCompositeOperation = 'source-in';
+  sctx.fillStyle = OUTLINE_COLOR;
+  sctx.fillRect(0, 0, w, h);
+  const c = document.createElement('canvas');
+  c.width = w + 6;
+  c.height = h + 6;
+  const octx = c.getContext('2d');
+  for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+    octx.drawImage(sil, 3 + dx, 3 + dy);
+  }
+  octx.drawImage(img, 3, 3);
+  OUTLINE_CACHE[name] = c;
+  return c;
+}
+/** Same placement as drawSprite, but with the dark outline variant when the
+ * sprite has loaded (falls back to the plain sprite otherwise). */
+function drawSpriteOutlined(ctx, img, name, cx, feetY, h) {
+  const outlined = outlinedSprite(name);
+  if (!outlined) {
+    drawSprite(ctx, img, cx, feetY, h);
+    return;
+  }
+  const s = h / img.naturalHeight;
+  const tw = s * (img.naturalWidth + 6);
+  const th = s * (img.naturalHeight + 6);
+  ctx.drawImage(outlined, cx - s * (img.naturalWidth / 2 + 3), feetY - s * (img.naturalHeight + 3), tw, th);
+}
+
 /** Deterministic 0..1 hash from a number — stable variation per tree/rock. */
 function hash(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -187,13 +231,38 @@ function drawHeart(ctx, x, y, size, filled) {
 }
 
 function drawGround(ctx, state, time) {
-  // Layered green: sunlit top, deep forest floor at the bottom.
+  // Layered green with hue variation (Stardew): sunlit yellow-green top,
+  // mid green, deep blue-green forest floor at the bottom.
   const g = ctx.createLinearGradient(0, 0, 0, FIELD.height);
-  g.addColorStop(0, '#6db04e');
-  g.addColorStop(0.45, '#579c40');
+  g.addColorStop(0, '#71b356');
+  g.addColorStop(0.45, '#58a345');
   g.addColorStop(1, '#3c7a2e');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+  // Canopy ceiling (Stardew Secret Woods): a dark tree line along the top
+  // edge so the map reads as layered depth, not a flat lawn.
+  for (let i = 0; i < 26; i += 1) {
+    const cx = hash(i * 3.7 + 1) * FIELD.width;
+    const cy = -14 + hash(i * 9.2 + 3) * 46;
+    const r = 34 + hash(i * 5.5 + 7) * 34;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(22,56,28,0.9)' : i % 3 === 1 ? 'rgba(29,74,36,0.9)' : 'rgba(16,44,22,0.9)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const topShade = ctx.createLinearGradient(0, 0, 0, 70);
+  topShade.addColorStop(0, 'rgba(10,30,12,0.4)');
+  topShade.addColorStop(1, 'rgba(10,30,12,0)');
+  ctx.fillStyle = topShade;
+  ctx.fillRect(0, 0, FIELD.width, 70);
+  // Seeded ground patches (Forager): big soft blotches of light/dark green,
+  // dirt and grey — no stretch of grass reads flat.
+  for (const p of state.groundPatches || []) {
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, p.rx, p.ry, p.rot || 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Terrain variety: the pond (north-east) and the dark pine grove
   // (north-west) break the flat green into readable zones.
   if (state.pond) {
@@ -210,6 +279,10 @@ function drawGround(ctx, state, time) {
     ctx.beginPath();
     ctx.ellipse(pond.x, pond.y, pond.rx, pond.ry, 0, 0, Math.PI * 2);
     ctx.fill();
+    // Dark outline around the water (Forager): the pond reads as a shape.
+    ctx.strokeStyle = 'rgba(18,48,66,0.65)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.35)';
     ctx.beginPath();
     ctx.ellipse(pond.x - 22, pond.y - 12, 16, 4, -0.3, 0, Math.PI * 2);
@@ -224,15 +297,28 @@ function drawGround(ctx, state, time) {
     ctx.beginPath();
     ctx.ellipse(grove.x, grove.y, grove.rx, grove.ry, 0, 0, Math.PI * 2);
     ctx.fill();
+    // Dappled light under the pine canopy: bright flecks + dark shade blobs.
+    for (let i = 0; i < 14; i += 1) {
+      const dx = (hash(i * 3.3 + 8) - 0.5) * grove.rx * 1.7;
+      const dy = (hash(i * 7.1 + 9) - 0.5) * grove.ry * 1.6;
+      ctx.fillStyle = hash(i * 5.9) < 0.5 ? 'rgba(255,240,170,0.13)' : 'rgba(8,26,12,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(grove.x + dx, grove.y + dy, 14 + hash(i) * 22, 8 + hash(i * 2.7) * 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   // Three biomes, readable at a glance: the Forest grove above, the Rocky
   // Area (grey, stony ground, south-east) and the Berry Field (pale
   // yellow-green ground thick with bushes, south-west).
   if (state.biomes) {
     const { rocky, berryField } = state.biomes;
-    ctx.fillStyle = 'rgba(120,118,110,0.55)';
+    ctx.fillStyle = 'rgba(120,118,110,0.68)';
     ctx.beginPath();
     ctx.ellipse(rocky.x, rocky.y, rocky.rx, rocky.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(96,102,112,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(rocky.x + 26, rocky.y - 22, 70, 36, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = 'rgba(90,88,82,0.5)';
     ctx.beginPath();
@@ -243,11 +329,11 @@ function drawGround(ctx, state, time) {
       const py = rocky.y + (hash(i * 7.9 + 33) - 0.5) * rocky.ry * 1.6;
       circle(ctx, px, py, 2 + hash(i * 5.1) * 3, hash(i) < 0.5 ? 'rgba(90,88,82,0.6)' : 'rgba(160,158,150,0.55)');
     }
-    ctx.fillStyle = 'rgba(190,200,90,0.30)';
+    ctx.fillStyle = 'rgba(190,200,90,0.45)';
     ctx.beginPath();
     ctx.ellipse(berryField.x, berryField.y, berryField.rx, berryField.ry, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(220,225,120,0.25)';
+    ctx.fillStyle = 'rgba(220,225,120,0.35)';
     ctx.beginPath();
     ctx.ellipse(berryField.x + 40, berryField.y - 14, 70, 34, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -283,22 +369,56 @@ function drawGround(ctx, state, time) {
       ctx.fill();
     }
   }
-  // Grass blades: little three-stroke tufts scattered by hash, never moving.
+  // Ground detail from the seeded world: grass tufts, flowers, pebbles,
+  // mushrooms and twigs — density varies per biome, so the floor is never
+  // one flat green (Stardew Secret Woods).
   ctx.lineCap = 'round';
-  for (let i = 0; i < 130; i += 1) {
-    const x = hash(i * 13.7 + 5) * FIELD.width;
-    const y = hash(i * 17.3 + 9) * FIELD.height;
-    const h = 5 + hash(i * 3.3) * 5;
-    ctx.strokeStyle = hash(i * 7.1) < 0.5 ? 'rgba(74,138,53,0.55)' : 'rgba(124,195,92,0.5)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(x - 3, y);
-    ctx.quadraticCurveTo(x - 3, y - h, x - 5, y - h - 2);
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x, y - h - 1, x + 1, y - h - 3);
-    ctx.moveTo(x + 3, y);
-    ctx.quadraticCurveTo(x + 3, y - h, x + 5, y - h - 2);
-    ctx.stroke();
+  for (const d of state.groundDecor || []) {
+    if (d.kind === 'grass') {
+      const h = 5 + (d.v % 1) * 5;
+      ctx.strokeStyle = d.v < 0.33 ? 'rgba(74,138,53,0.6)' : d.v < 0.66 ? 'rgba(124,195,92,0.55)' : 'rgba(190,210,90,0.5)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(d.x - 3, d.y);
+      ctx.quadraticCurveTo(d.x - 3, d.y - h, d.x - 5, d.y - h - 2);
+      ctx.moveTo(d.x, d.y);
+      ctx.quadraticCurveTo(d.x, d.y - h - 1, d.x + 1, d.y - h - 3);
+      ctx.moveTo(d.x + 3, d.y);
+      ctx.quadraticCurveTo(d.x + 3, d.y - h, d.x + 5, d.y - h - 2);
+      ctx.stroke();
+    } else if (d.kind === 'flower') {
+      const cols = ['#fff176', '#f8bbd0', '#ffffff', '#ffcc80'];
+      const c = cols[Math.floor(d.v * cols.length) % cols.length];
+      for (let k = 0; k < 5; k += 1) {
+        const a = (k / 5) * Math.PI * 2;
+        circle(ctx, d.x + Math.cos(a) * 2.6, d.y + Math.sin(a) * 2.6, 1.8, c);
+      }
+      circle(ctx, d.x, d.y, 1.6, '#f57f17');
+    } else if (d.kind === 'pebble') {
+      ctx.fillStyle = 'rgba(140,140,134,0.7)';
+      ctx.beginPath();
+      ctx.ellipse(d.x, d.y, 3 + d.v * 3, 2 + d.v * 2, d.v * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(60,60,56,0.5)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    } else if (d.kind === 'mushroom') {
+      ctx.fillStyle = '#ef5350';
+      ctx.beginPath();
+      ctx.arc(d.x, d.y - 2, 3.5, Math.PI, 0);
+      ctx.fill();
+      circle(ctx, d.x - 1, d.y - 4, 0.8, '#fff');
+      ctx.fillStyle = '#fff8e7';
+      ctx.fillRect(d.x - 1, d.y - 2, 2, 4);
+    } else {
+      // Twig.
+      ctx.strokeStyle = 'rgba(120,90,50,0.6)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(d.x - 6, d.y + 2);
+      ctx.lineTo(d.x + 6, d.y - 2);
+      ctx.stroke();
+    }
   }
   // Fallen leaves, a few autumn flecks on the green.
   const leafColors = ['#c9a227', '#b5651d', '#8a9a5b'];
@@ -324,7 +444,7 @@ function drawGround(ctx, state, time) {
   // Vignette: darker forest edges so the middle feels lit.
   const vg = ctx.createRadialGradient(640, 360, 240, 640, 360, 780);
   vg.addColorStop(0, 'rgba(8,20,6,0)');
-  vg.addColorStop(1, 'rgba(8,20,6,0.30)');
+  vg.addColorStop(1, 'rgba(8,20,6,0.36)');
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
 }
@@ -335,7 +455,7 @@ function drawTree(ctx, tree, time) {
   const scale = 0.85 + h1 * 0.35;
   const sway = Math.sin(time * 0.9 + tree.sway) * 2.2;
   const dead = tree.hits <= 0;
-  groundShadow(ctx, tree.x + 4, tree.y + 4, 26 * scale, 8 * scale, 0.28);
+  groundShadow(ctx, tree.x + 6, tree.y + 4, 26 * scale, 8 * scale, 0.34);
   ctx.save();
   ctx.translate(tree.x, tree.y);
   ctx.scale(scale, scale);
@@ -371,7 +491,7 @@ function drawTree(ctx, tree, time) {
   if (sprite) {
     ctx.save();
     ctx.translate(sway, 0);
-    drawSprite(ctx, sprite, 0, 4, 100);
+    drawSpriteOutlined(ctx, sprite, (tree.pine || h2 < 0.38) ? 'pine' : 'oak', 0, 4, 100);
     ctx.restore();
     if (tree.hits < tree.maxHits) {
       // White chop wedges on the trunk so damage still reads.
@@ -408,6 +528,10 @@ function drawTree(ctx, tree, time) {
       ctx.lineTo(cx + t.w / 2, t.y + t.h);
       ctx.closePath();
       ctx.fill();
+      // Dark outline so the tiers read against the grass.
+      ctx.strokeStyle = 'rgba(14,36,12,0.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
       // Lit left edge.
       ctx.strokeStyle = 'rgba(190,255,170,0.45)';
       ctx.lineWidth = 1.5;
@@ -460,6 +584,10 @@ function drawTree(ctx, tree, time) {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
+      // Dark outline so the crown reads against the grass.
+      ctx.strokeStyle = 'rgba(14,36,12,0.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     };
     // Back lobes, darker, for depth.
     canopy(cx - 18, cy + 8, 20, '#2a6b2d', '#1d5c26');
@@ -498,7 +626,7 @@ function drawTree(ctx, tree, time) {
 
 function drawRock(ctx, rock) {
   const s = rock.size;
-  groundShadow(ctx, rock.x, rock.y + 5, s * 0.95, s * 0.4, 0.3);
+  groundShadow(ctx, rock.x, rock.y + 5, s * 0.95, s * 0.4, 0.36);
   if (rock.hits <= 0) {
     ctx.fillStyle = PALETTE.rockDark;
     ctx.beginPath();
@@ -513,7 +641,7 @@ function drawRock(ctx, rock) {
   const rockImg = spriteReady('rock');
   if (rockImg) {
     // Real pixel-art boulder; cracks drawn on top still show the damage.
-    drawSprite(ctx, rockImg, rock.x, rock.y + 5, s * 1.6);
+    drawSpriteOutlined(ctx, rockImg, 'rock', rock.x, rock.y + 5, s * 1.6);
     if (rock.hits < rock.maxHits) {
       ctx.strokeStyle = '#2f3d47';
       ctx.lineWidth = 2;
@@ -532,6 +660,8 @@ function drawRock(ctx, rock) {
     return;
   }
   // Faceted boulder: dark left face, bright top, mid right face.
+  ctx.strokeStyle = 'rgba(20,30,36,0.6)';
+  ctx.lineWidth = 2;
   ctx.fillStyle = '#5d6b76';
   ctx.beginPath();
   ctx.moveTo(rock.x - s, rock.y + 4);
@@ -540,6 +670,7 @@ function drawRock(ctx, rock) {
   ctx.lineTo(rock.x - s * 0.2, rock.y + 4);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = '#9aa7b1';
   ctx.beginPath();
   ctx.moveTo(rock.x - s * 0.55, rock.y - s * 0.85);
@@ -548,6 +679,7 @@ function drawRock(ctx, rock) {
   ctx.lineTo(rock.x - s * 0.2, rock.y + 4);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = '#7d8b96';
   ctx.beginPath();
   ctx.moveTo(rock.x + s * 0.35, rock.y - s);
@@ -556,6 +688,7 @@ function drawRock(ctx, rock) {
   ctx.lineTo(rock.x + s * 0.15, rock.y - s * 0.6);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
   // Sunlit top edge.
   ctx.fillStyle = 'rgba(255,255,255,0.4)';
   ctx.beginPath();
@@ -581,13 +714,13 @@ function drawRock(ctx, rock) {
 
 function drawBush(ctx, bush, time) {
   const sway = Math.sin(time * 1.4 + bush.x) * 1.5;
-  groundShadow(ctx, bush.x, bush.y + 3, 20, 6, 0.25);
+  groundShadow(ctx, bush.x, bush.y + 3, 20, 6, 0.3);
   const bushImg = spriteReady('bush');
   if (bushImg) {
     // Real pixel-art berry bush. Picked clean (hits 0) it fades, so the
     // player can still tell at a glance that the berries are gone.
     if (bush.hits <= 0) ctx.globalAlpha = 0.45;
-    drawSprite(ctx, bushImg, bush.x + sway, bush.y + 3, 56);
+    drawSpriteOutlined(ctx, bushImg, 'bush', bush.x + sway, bush.y + 3, 56);
     ctx.globalAlpha = 1;
     return;
   }
@@ -600,6 +733,9 @@ function drawBush(ctx, bush, time) {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(14,36,12,0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
   };
   blob(bx - 13, bush.y - 5, 13, '#3a8a3e', '#256b29');
   blob(bx + 13, bush.y - 5, 13, '#3a8a3e', '#256b29');
@@ -679,6 +815,9 @@ function drawCampProps(ctx, fire) {
   ctx.lineTo(tx + 28, ty);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = 'rgba(20,14,8,0.6)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath();
   ctx.moveTo(tx - 8, ty);
@@ -716,6 +855,114 @@ function drawCampProps(ctx, fire) {
   }
 }
 
+/** Big static landmarks (v4.4): visual anchors so the map has focal points.
+ * No collision, no gameplay — pure scenery, drawn from state.landmarks. */
+function drawLandmark(ctx, lm) {
+  if (lm.kind === 'monolith') {
+    groundShadow(ctx, lm.x + 6, lm.y + 4, 34, 9, 0.4);
+    // Ancient standing stone: tall slab, carved sun rune, cracks, moss.
+    const g = ctx.createLinearGradient(lm.x - 22, 0, lm.x + 22, 0);
+    g.addColorStop(0, '#6e7c88');
+    g.addColorStop(0.5, '#9aa7b1');
+    g.addColorStop(1, '#5d6b76');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(lm.x - 22, lm.y);
+    ctx.lineTo(lm.x - 20, lm.y - 96);
+    ctx.quadraticCurveTo(lm.x, lm.y - 116, lm.x + 20, lm.y - 96);
+    ctx.lineTo(lm.x + 22, lm.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(14,24,14,0.65)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Carved rune: a sun circle + rays, faint gold.
+    ctx.strokeStyle = 'rgba(255,214,122,0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(lm.x, lm.y - 62, 9, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(lm.x + Math.cos(a) * 12, lm.y - 62 + Math.sin(a) * 12);
+      ctx.lineTo(lm.x + Math.cos(a) * 17, lm.y - 62 + Math.sin(a) * 17);
+      ctx.stroke();
+    }
+    // Cracks + moss at the base.
+    ctx.strokeStyle = 'rgba(30,40,44,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(lm.x - 8, lm.y - 20);
+    ctx.lineTo(lm.x - 2, lm.y - 44);
+    ctx.lineTo(lm.x - 10, lm.y - 58);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(90,140,70,0.7)';
+    ctx.beginPath();
+    ctx.ellipse(lm.x - 14, lm.y - 6, 12, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(lm.x + 12, lm.y - 4, 10, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (lm.kind === 'giantlog') {
+    groundShadow(ctx, lm.x + 6, lm.y + 8, 80, 10, 0.4);
+    // Fallen ancient trunk: long bark log, cut end with growth rings.
+    const g = ctx.createLinearGradient(lm.x - 78, 0, lm.x + 78, 0);
+    g.addColorStop(0, '#5d4037');
+    g.addColorStop(0.5, '#8d6e63');
+    g.addColorStop(1, '#4e342e');
+    ctx.fillStyle = g;
+    panel(ctx, lm.x - 78, lm.y - 18, 156, 34, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(14,24,14,0.65)';
+    ctx.lineWidth = 3;
+    panel(ctx, lm.x - 78, lm.y - 18, 156, 34, 16);
+    ctx.stroke();
+    // Bark grooves.
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 5; i += 1) {
+      const bx = lm.x - 60 + i * 30;
+      ctx.beginPath();
+      ctx.moveTo(bx, lm.y - 16);
+      ctx.quadraticCurveTo(bx + 6, lm.y, bx - 2, lm.y + 14);
+      ctx.stroke();
+    }
+    // Cut end with growth rings.
+    ctx.fillStyle = '#d7ccc8';
+    ctx.beginPath();
+    ctx.arc(lm.x + 78, lm.y - 1, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(14,24,14,0.65)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.strokeStyle = '#8d6e63';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(lm.x + 78, lm.y - 1, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(lm.x + 78, lm.y - 1, 5, 0, Math.PI * 2);
+    ctx.stroke();
+    // Moss + mushrooms on top.
+    ctx.fillStyle = 'rgba(90,140,70,0.75)';
+    ctx.beginPath();
+    ctx.ellipse(lm.x - 30, lm.y - 16, 16, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(lm.x + 20, lm.y - 17, 12, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (const [mx2, my2] of [[-44, -20], [8, -22]]) {
+      ctx.fillStyle = '#ef5350';
+      ctx.beginPath();
+      ctx.arc(lm.x + mx2, lm.y + my2, 4, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#fff8e7';
+      ctx.fillRect(lm.x + mx2 - 1, lm.y + my2, 2, 5);
+    }
+  }
+}
+
 function drawCampfire(ctx, fire) {
   drawCampProps(ctx, fire);
   const flick = Math.sin(fire.flame * 9) * 3 + Math.sin(fire.flame * 23) * 1.5;
@@ -729,7 +976,7 @@ function drawCampfire(ctx, fire) {
     // Real pixel-art campfire: stone ring, crossed logs, tall flame. The
     // flame breathes (height wobbles with the flicker) and embers keep
     // rising off it, so the fire feels alive instead of frozen.
-    drawSprite(ctx, fireImg, fire.x, fire.y + 4, 100 + flick);
+    drawSpriteOutlined(ctx, fireImg, 'campfire', fire.x, fire.y + 4, 100 + flick);
     for (let i = 0; i < 5; i += 1) {
       const p = ((fire.flame * 0.7 + i * 0.23) % 1);
       const ex = fire.x + Math.sin(i * 9.3 + fire.flame * 2) * 8 * p;
@@ -793,7 +1040,7 @@ function drawCampfire(ctx, fire) {
 }
 
 function drawWall(ctx, wall) {
-  groundShadow(ctx, wall.x, wall.y + 4, 26, 6, 0.3);
+  groundShadow(ctx, wall.x, wall.y + 4, 26, 6, 0.34);
   // Three horizontal logs with end rings, lashed together.
   for (let i = 0; i < 3; i += 1) {
     const y = wall.y - 26 + i * 10;
@@ -804,6 +1051,10 @@ function drawWall(ctx, wall) {
     ctx.fillStyle = gg;
     panel(ctx, wall.x - 22, y, 44, 8, 4);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(20,14,8,0.6)';
+    ctx.lineWidth = 1.5;
+    panel(ctx, wall.x - 22, y, 44, 8, 4);
+    ctx.stroke();
     ctx.fillStyle = '#a1887f';
     ctx.beginPath();
     ctx.arc(wall.x - 21, y + 4, 3.4, 0, Math.PI * 2);
@@ -825,7 +1076,7 @@ function drawWall(ctx, wall) {
 
 /** A spike trap: three sharpened stakes on a low wooden frame. */
 function drawTrap(ctx, trap) {
-  groundShadow(ctx, trap.x, trap.y + 3, 18, 4, 0.3);
+  groundShadow(ctx, trap.x, trap.y + 3, 18, 4, 0.34);
   ctx.fillStyle = '#6d4c41';
   ctx.fillRect(trap.x - 16, trap.y - 2, 32, 4);
   for (const dx of [-11, 0, 11]) {
@@ -839,6 +1090,9 @@ function drawTrap(ctx, trap) {
     ctx.lineTo(trap.x + dx - 4, trap.y);
     ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = 'rgba(20,30,36,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
   }
 }
 
@@ -893,10 +1147,10 @@ function drawWolf(ctx, wolf, time, playerX) {
   // Bears are drawn in code (brown, big) even when the wolf sprite loads.
   const wolfSprite = isBear ? null : spriteReady('wolf');
   if (wolfSprite) {
-    groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.3);
+    groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.34);
     ctx.save();
     ctx.scale(-dir, 1); // sprite faces left; flip when hunting right
-    drawSprite(ctx, wolfSprite, 0, 10, 42);
+    drawSpriteOutlined(ctx, wolfSprite, 'wolf', 0, 10, 42);
     ctx.restore();
     if (flash) {
       ctx.globalAlpha = 0.45;
@@ -911,7 +1165,7 @@ function drawWolf(ctx, wolf, time, playerX) {
     return;
   }
   ctx.scale(dir, 1);
-  groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.3);
+  groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.34);
   const body = flash ? '#eceff1' : isBoss ? '#3d2b2b' : isBear ? '#6d4c41' : wolf.type === 'leader' ? '#455a64' : '#5d6b7a';
   const dark = flash ? '#eceff1' : isBoss ? '#241414' : isBear ? '#4e342e' : wolf.type === 'leader' ? '#263238' : '#37474f';
   // Bushy tail.
@@ -938,6 +1192,9 @@ function drawWolf(ctx, wolf, time, playerX) {
   ctx.beginPath();
   ctx.ellipse(0, -8, 21, 11, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(14,24,14,0.6)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
   // Rim light along the back.
   ctx.strokeStyle = 'rgba(200,220,255,0.4)';
   ctx.lineWidth = 2;
@@ -969,6 +1226,11 @@ function drawWolf(ctx, wolf, time, playerX) {
   ctx.fill();
   // Head + snout + nose.
   circle(ctx, 21, -12, 10, body);
+  ctx.strokeStyle = 'rgba(14,24,14,0.6)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(21, -12, 10, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.fillStyle = dark;
   ctx.beginPath();
   ctx.moveTo(26, -16);
@@ -1056,6 +1318,29 @@ function drawWeapon(ctx, player, y) {
     ctx.lineTo(tipX - Math.cos(armAngle) * 6 + Math.sin(armAngle) * 3, tipY - Math.sin(armAngle) * 6 - Math.cos(armAngle) * 3);
     ctx.closePath();
     ctx.fill();
+    // Glint: a bright edge along the blade + a star sparkle at the tip
+    // while the swing is in flight, so the weapon reads in motion.
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(gx + Math.cos(armAngle) * 14, gy + Math.sin(armAngle) * 14);
+    ctx.lineTo(gx + Math.cos(armAngle) * 26, gy + Math.sin(armAngle) * 26);
+    ctx.stroke();
+    if (player.swingActive) {
+      const prog = 1 - player.swingTimer / weapon.cooldown;
+      ctx.save();
+      ctx.globalAlpha = 0.9 * (1 - prog);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      const r = 7 + prog * 4;
+      ctx.beginPath();
+      ctx.moveTo(tipX - r, tipY);
+      ctx.lineTo(tipX + r, tipY);
+      ctx.moveTo(tipX, tipY - r);
+      ctx.lineTo(tipX, tipY + r);
+      ctx.stroke();
+      ctx.restore();
+    }
   } else if (player.weapon === 'spear') {
     // Stone spear: long shaft, lashed stone tip.
     ctx.strokeStyle = '#8d6e63';
@@ -1107,7 +1392,7 @@ function drawPlayer(ctx, player, time, hasTorch) {
   const y = player.y - bob;
   ctx.save();
   if (flash) ctx.globalAlpha = 0.45;
-  groundShadow(ctx, player.x, player.y + 12, 16, 5, 0.3);
+  groundShadow(ctx, player.x, player.y + 12, 16, 5, 0.34);
   const playerSprite = spriteReady('player');
   if (playerSprite) {
     // Pixel-art sprite: mirror the axe side when facing left, lean into a swing.
@@ -1116,9 +1401,14 @@ function drawPlayer(ctx, player, time, hasTorch) {
     if (player.facing < 0) ctx.scale(-1, 1);
     if (player.swingActive) ctx.rotate((1 - player.swingTimer / (WEAPONS[player.weapon] || WEAPONS.axe).cooldown - 0.5) * 0.25);
     ctx.translate(-x, -(y + 12));
-    drawSprite(ctx, playerSprite, x, y + 12, 62);
+    drawSpriteOutlined(ctx, playerSprite, 'player', x, y + 12, 74);
     ctx.restore();
   } else {
+  // Code-drawn body, scaled up ~18% so the hero reads at a glance.
+  ctx.save();
+  ctx.translate(x, y + 12);
+  ctx.scale(1.18, 1.18);
+  ctx.translate(-x, -(y + 12));
   const stride = player.moving ? Math.sin(player.walkPhase) * 6 : 0;
   // Boots.
   ctx.fillStyle = '#4e342e';
@@ -1141,6 +1431,10 @@ function drawPlayer(ctx, player, time, hasTorch) {
   ctx.fillStyle = tg;
   panel(ctx, x - 11, y - 12, 22, 18, 7);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(14,30,12,0.6)';
+  ctx.lineWidth = 1.5;
+  panel(ctx, x - 11, y - 12, 22, 18, 7);
+  ctx.stroke();
   ctx.strokeStyle = 'rgba(0,0,0,0.25)';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -1170,6 +1464,9 @@ function drawPlayer(ctx, player, time, hasTorch) {
   ctx.beginPath();
   ctx.ellipse(x, y - 26, 17, 5, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(20,14,8,0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.beginPath();
   ctx.arc(x, y - 27, 9, Math.PI, 0);
   ctx.closePath();
@@ -1193,6 +1490,7 @@ function drawPlayer(ctx, player, time, hasTorch) {
   ctx.moveTo(x + 2 + player.facing, y - 23.5);
   ctx.lineTo(x + 5 + player.facing, y - 23.5);
   ctx.stroke();
+  ctx.restore();
   } // else: code-drawn body (fallback when the sprite has not loaded)
   drawWeapon(ctx, player, y);
   // Held torch: little flame + glow in the off hand.
@@ -1539,6 +1837,10 @@ function drawHUD(ctx, state, screen) {
   for (const wall of state.walls) {
     ctx.fillStyle = '#a1887f';
     ctx.fillRect(mx(wall.x) - 1, my(wall.y) - 1, 2, 2);
+  }
+  for (const lm of state.landmarks || []) {
+    ctx.fillStyle = lm.kind === 'monolith' ? '#b0bec5' : '#8d6e63';
+    ctx.fillRect(mx(lm.x) - 2, my(lm.y) - 2, 4, 4);
   }
   for (const fire of state.campfires) {
     if (!fire.lit) continue;
@@ -1956,6 +2258,7 @@ export function createRenderer(canvas) {
       for (const wall of state.walls) drawWall(ctx, wall);
       for (const trap of state.traps) drawTrap(ctx, trap);
       for (const tree of state.trees) drawTree(ctx, tree, time);
+      for (const lm of state.landmarks || []) drawLandmark(ctx, lm);
       for (const fire of state.campfires) drawCampfire(ctx, fire);
       // Player and wolves, sorted by y so nearer figures overlap.
       const actors = [
