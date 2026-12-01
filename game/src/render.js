@@ -887,15 +887,15 @@ function drawCampProps(ctx, fire) {
 function drawLandmark(ctx, lm) {
   if (lm.kind === 'monolith') {
     groundShadow(ctx, lm.x + 6, lm.y + 4, 40, 10, 0.4);
-    // v4.5 GOLDEN OBELISK (Forager): tall saturated-gold slab with a
-    // pointed cap, a glowing crescent-moon + cross rune, gold trim bands
-    // and a stepped base. The landmark the eye lands on first.
+    // v4.6 GOLDEN STONE OBELISK (Forager): warm stone-gold, graded with
+    // a dark edge + soft highlight — NOT flat neon yellow. Dark bronze
+    // plaque carries a big readable crescent-moon + cross rune.
     const g = ctx.createLinearGradient(lm.x - 24, 0, lm.x + 24, 0);
-    g.addColorStop(0, '#e8890c');
-    g.addColorStop(0.28, '#ffd54f');
-    g.addColorStop(0.55, '#fff3c4');
-    g.addColorStop(0.8, '#ffc233');
-    g.addColorStop(1, '#c17900');
+    g.addColorStop(0, '#7a4d08');
+    g.addColorStop(0.25, '#a97b1e');
+    g.addColorStop(0.5, '#d9ab45');
+    g.addColorStop(0.75, '#e8c25a');
+    g.addColorStop(1, '#6e4308');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(lm.x - 24, lm.y);
@@ -905,39 +905,61 @@ function drawLandmark(ctx, lm) {
     ctx.lineTo(lm.x + 24, lm.y);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = 'rgba(46,26,0,0.85)';
+    // Vertical shading: light from the top, darker toward the base.
+    const shade = ctx.createLinearGradient(0, lm.y - 118, 0, lm.y);
+    shade.addColorStop(0, 'rgba(255,235,180,0.16)');
+    shade.addColorStop(0.6, 'rgba(255,235,180,0)');
+    shade.addColorStop(1, 'rgba(40,25,0,0.22)');
+    ctx.fillStyle = shade;
+    ctx.beginPath();
+    ctx.moveTo(lm.x - 24, lm.y);
+    ctx.lineTo(lm.x - 22, lm.y - 92);
+    ctx.lineTo(lm.x, lm.y - 118);
+    ctx.lineTo(lm.x + 22, lm.y - 92);
+    ctx.lineTo(lm.x + 24, lm.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(38,22,2,0.9)';
     ctx.lineWidth = 3;
     ctx.stroke();
-    // Stepped base.
-    ctx.fillStyle = '#a86400';
+    // Stepped base, dark bronze.
+    ctx.fillStyle = '#7c5208';
     ctx.fillRect(lm.x - 30, lm.y - 8, 60, 8);
-    ctx.strokeStyle = 'rgba(46,26,0,0.85)';
+    ctx.strokeStyle = 'rgba(38,22,2,0.9)';
     ctx.lineWidth = 2;
     ctx.strokeRect(lm.x - 30, lm.y - 8, 60, 8);
-    ctx.fillStyle = '#7c4a03';
+    ctx.fillStyle = '#5d3d06';
     ctx.fillRect(lm.x - 36, lm.y - 2, 72, 4);
-    // Gold trim bands.
-    ctx.fillStyle = 'rgba(255,243,196,0.9)';
-    ctx.fillRect(lm.x - 22, lm.y - 34, 44, 3);
+    // Gold trim bands, muted.
+    ctx.fillStyle = 'rgba(232,194,90,0.85)';
+    ctx.fillRect(lm.x - 22, lm.y - 26, 44, 3);
     ctx.fillRect(lm.x - 21, lm.y - 88, 42, 3);
-    // Glowing rune: crescent moon (two-arc path) above a cross, bright gold.
+    // Dark bronze plaque so the rune reads at 1280x720.
+    ctx.fillStyle = '#4a2f06';
+    panel(ctx, lm.x - 16, lm.y - 82, 32, 50, 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(232,194,90,0.9)';
+    ctx.lineWidth = 2;
+    panel(ctx, lm.x - 16, lm.y - 82, 32, 50, 6);
+    ctx.stroke();
+    // Glowing rune: big crescent moon above a cross, bright gold on dark.
     ctx.save();
-    ctx.shadowColor = 'rgba(255,214,80,1)';
-    ctx.shadowBlur = 20;
-    ctx.fillStyle = '#ffea8a';
+    ctx.shadowColor = 'rgba(255,217,94,1)';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = '#ffd95e';
     ctx.beginPath();
-    ctx.arc(lm.x, lm.y - 62, 13, 0.9, Math.PI * 2 - 0.9, false);
-    ctx.arc(lm.x + 6, lm.y - 65, 11, Math.PI * 2 - 0.9, 0.9, false);
+    ctx.arc(lm.x, lm.y - 66, 10, 0.9, Math.PI * 2 - 0.9, false);
+    ctx.arc(lm.x + 5, lm.y - 68, 8.5, Math.PI * 2 - 0.9, 0.9, false);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
     // Cross below the moon.
     ctx.save();
-    ctx.shadowColor = 'rgba(255,214,80,1)';
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = '#ffea8a';
-    ctx.fillRect(lm.x - 3, lm.y - 48, 6, 20);
-    ctx.fillRect(lm.x - 10, lm.y - 42, 20, 6);
+    ctx.shadowColor = 'rgba(255,217,94,1)';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = '#ffd95e';
+    ctx.fillRect(lm.x - 2.5, lm.y - 52, 5, 16);
+    ctx.fillRect(lm.x - 8, lm.y - 47, 16, 5);
     ctx.restore();
     // Faint cracks + moss at the base, kept subtle on the gold.
     ctx.strokeStyle = 'rgba(90,50,0,0.5)';
@@ -1218,16 +1240,8 @@ function drawWolf(ctx, wolf, time, playerX) {
   // Bears are drawn in code (brown, big) even when the wolf sprite loads.
   const wolfSprite = isBear ? null : spriteReady('wolf');
   if (wolfSprite) {
-    // v4.5: the boss carries a red aura so it reads as the threat.
-    if (isBoss) {
-      const ag = ctx.createRadialGradient(0, -8, 4, 0, -8, 58);
-      ag.addColorStop(0, 'rgba(255,45,20,0.30)');
-      ag.addColorStop(1, 'rgba(255,45,20,0)');
-      ctx.fillStyle = ag;
-      ctx.beginPath();
-      ctx.arc(0, -8, 58, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    // v4.6: NO red aura blob (v4.5's flat red smear read as a stain).
+    // The boss reads through its glowing red eye + nameplate only.
     groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.34);
     ctx.save();
     ctx.scale(-dir, 1); // sprite faces left; flip when hunting right
@@ -1262,16 +1276,7 @@ function drawWolf(ctx, wolf, time, playerX) {
     return;
   }
   ctx.scale(dir, 1);
-  // v4.5: red boss aura (same as the sprite path).
-  if (isBoss) {
-    const ag = ctx.createRadialGradient(0, -8, 4, 0, -8, 58);
-    ag.addColorStop(0, 'rgba(255,45,20,0.30)');
-    ag.addColorStop(1, 'rgba(255,45,20,0)');
-    ctx.fillStyle = ag;
-    ctx.beginPath();
-    ctx.arc(0, -8, 58, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  // v4.6: no red aura blob here either (see sprite path above).
   groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.34);
   const body = flash ? '#eceff1' : isBoss ? '#3d2b2b' : isBear ? '#6d4c41' : wolf.type === 'leader' ? '#455a64' : '#5d6b7a';
   const dark = flash ? '#eceff1' : isBoss ? '#241414' : isBear ? '#4e342e' : wolf.type === 'leader' ? '#263238' : '#37474f';
@@ -1738,10 +1743,14 @@ function drawNight(ctx, state, time) {
 function drawFog(ctx, state) {
   const px = state.player.x;
   const py = state.player.y - 10;
+  // v4.6: day stays bright like v4.4 (max 0.05 — nearly invisible); night
+  // keeps the thin v4.5 dusk (max 0.26). v4.5's flat 0.26 made daylight murky.
+  const night = state.nightAlpha || 0;
+  const maxA = 0.05 + night * 0.21;
   const g = ctx.createRadialGradient(px, py, 300, px, py, 720);
   g.addColorStop(0, 'rgba(6,10,26,0)');
-  g.addColorStop(0.55, 'rgba(6,10,26,0.10)');
-  g.addColorStop(1, 'rgba(6,10,26,0.26)');
+  g.addColorStop(0.55, `rgba(6,10,26,${(maxA * 0.38).toFixed(3)})`);
+  g.addColorStop(1, `rgba(6,10,26,${maxA.toFixed(3)})`);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
 }
@@ -1754,27 +1763,33 @@ function drawNightGlows(ctx, state, time) {
   ctx.globalCompositeOperation = 'lighter';
   for (const lm of state.landmarks || []) {
     if (lm.kind === 'monolith') {
-      // Warm halo around the golden obelisk, stronger at night.
-      const ha = 0.16 + night * 0.28;
-      const hg = ctx.createRadialGradient(lm.x, lm.y - 55, 8, lm.x, lm.y - 55, 130);
+      // Warm halo around the obelisk, small and soft (v4.6: was a giant glow).
+      const ha = 0.10 + night * 0.18;
+      const hg = ctx.createRadialGradient(lm.x, lm.y - 55, 8, lm.x, lm.y - 55, 100);
       hg.addColorStop(0, `rgba(255,190,60,${ha})`);
       hg.addColorStop(1, 'rgba(255,190,60,0)');
       ctx.fillStyle = hg;
       ctx.beginPath();
-      ctx.arc(lm.x, lm.y - 55, 130, 0, Math.PI * 2);
+      ctx.arc(lm.x, lm.y - 55, 100, 0, Math.PI * 2);
       ctx.fill();
-      // Light beam shooting up from the obelisk at night.
+      // Soft light shaft at night (v4.6): a tapered cone, wide at the base
+      // and narrowing upward, layered so its edges fade — NOT the v4.5
+      // solid yellow bar, which read as a UI glitch.
       if (night > 0.25) {
-        const bg = ctx.createLinearGradient(0, lm.y - 110, 0, 0);
-        bg.addColorStop(0, `rgba(255,210,90,${0.30 * night})`);
-        bg.addColorStop(1, 'rgba(255,210,90,0)');
-        ctx.fillStyle = bg;
-        ctx.fillRect(lm.x - 13, 0, 26, lm.y - 110);
-        const bg2 = ctx.createLinearGradient(0, lm.y - 110, 0, 0);
-        bg2.addColorStop(0, `rgba(255,210,90,${0.14 * night})`);
-        bg2.addColorStop(1, 'rgba(255,210,90,0)');
-        ctx.fillStyle = bg2;
-        ctx.fillRect(lm.x - 30, 0, 60, lm.y - 110);
+        for (const [wb, a] of [[52, 0.05], [34, 0.07], [18, 0.09]]) {
+          const wt = wb * 0.25;
+          const bg = ctx.createLinearGradient(0, lm.y - 110, 0, 0);
+          bg.addColorStop(0, `rgba(255,205,90,${(a * night).toFixed(3)})`);
+          bg.addColorStop(1, 'rgba(255,205,90,0)');
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.moveTo(lm.x - wb / 2, lm.y - 110);
+          ctx.lineTo(lm.x + wb / 2, lm.y - 110);
+          ctx.lineTo(lm.x + wt / 2, 0);
+          ctx.lineTo(lm.x - wt / 2, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
       // Drifting gold sparkles around the obelisk, day and night.
       for (let i = 0; i < 7; i += 1) {
@@ -2042,7 +2057,7 @@ function drawHUD(ctx, state, screen) {
     ctx.fillRect(mx(wall.x) - 1, my(wall.y) - 1, 2, 2);
   }
   for (const lm of state.landmarks || []) {
-    ctx.fillStyle = lm.kind === 'monolith' ? '#b0bec5' : '#8d6e63';
+    ctx.fillStyle = lm.kind === 'monolith' ? '#d9ab45' : '#8d6e63';
     ctx.fillRect(mx(lm.x) - 2, my(lm.y) - 2, 4, 4);
   }
   for (const fire of state.campfires) {
