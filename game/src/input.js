@@ -7,6 +7,8 @@ export const ACTION_PAUSE = 'pause';
 export const ACTION_EAT = 'eat';
 export const ACTION_BUILD = 'build';
 export const ACTION_SWING = 'swing';
+export const ACTION_MUTE = 'mute';
+export const ACTION_WEAPON = 'weapon';
 
 const KEY_ACTIONS = {
   Enter: ACTION_CONFIRM,
@@ -18,6 +20,10 @@ const KEY_ACTIONS = {
   E: ACTION_EAT,
   b: ACTION_BUILD,
   B: ACTION_BUILD,
+  m: ACTION_MUTE,
+  M: ACTION_MUTE,
+  q: ACTION_WEAPON,
+  Q: ACTION_WEAPON,
 };
 
 /** Create the input state bound to a canvas element. */
@@ -42,7 +48,7 @@ export function createInput(canvas) {
     keys.add(event.key);
     const action = KEY_ACTIONS[event.key];
     if (action) pressed.add(action);
-    if (event.key >= '1' && event.key <= '5') hotbarPressed = Number(event.key);
+    if (event.key >= '1' && event.key <= '6') hotbarPressed = Number(event.key);
     if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault();
     }
