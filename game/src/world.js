@@ -3,7 +3,7 @@
 
 import {
   BEAR, BOSS, BUSH, CAMPFIRE_HEAL, COLD_DRAIN, CYCLE_SECONDS, DAY_SECONDS, FIBER_TUFT, FIELD, FIRST_DAY_SECONDS, FOOD,
-  HP_MAX, HP_PER_HEART, HUNGER_DRAIN_DAY, HUNGER_DRAIN_NIGHT, HUNGER_MAX, NIGHTS_TO_WIN,
+  GOLDEN_APPLE, HP_MAX, HP_PER_HEART, HUNGER_DRAIN_DAY, HUNGER_DRAIN_NIGHT, HUNGER_MAX, NIGHTS_TO_WIN,
   NIGHT_COMP, NIGHT_SECONDS, PLAYER, RECIPES, ROCK, STARVE_TICK, TREE, WEAPONS, WEAPON_ORDER,
   WELLFED_REGEN, WELLFED_THRESHOLD, WOLF,
 } from './config.js';
@@ -308,8 +308,10 @@ export function createWorld(rng) {
     muted: false,
     nightAlpha: 0,
     shake: 0,
+    bossMoment: 0,
     cold: false,
     wellFed: false,
+    wellFedTimer: 0,
     player: {
       x: SPAWN.x, y: SPAWN.y, vx: 0, vy: 0, facing: 1, faceY: 0,
       walkPhase: 0, moving: false, swingTimer: 0, swingAngle: 0,
@@ -319,7 +321,7 @@ export function createWorld(rng) {
     hunger: HUNGER_MAX,
     starveTimer: 0,
     healTimer: 0,
-    inv: { wood: 0, stone: 0, berries: 0, fiber: 0, torch: 0, meal: 0, sword: 0, spear: 0, bow: 0 },
+    inv: { wood: 0, stone: 0, berries: 0, fiber: 0, torch: 0, meal: 0, sword: 0, spear: 0, bow: 0, golden_apple: 0 },
     selectedSlot: 0,
     trees, rocks, bushes, tufts, speckles, groundPatches, groundDecor, landmarks,
     campfires: [],
@@ -443,7 +445,7 @@ export function craftRecipe(state, recipeId) {
     state.chests.push({
       x: Math.max(50, Math.min(FIELD.width - 50, cx)),
       y: Math.max(110, Math.min(FIELD.height - 40, cy)),
-      items: { wood: 0, stone: 0, berries: 0, fiber: 0, torch: 0, meal: 0 },
+      items: { wood: 0, stone: 0, berries: 0, fiber: 0, torch: 0, meal: 0, golden_apple: 0 },
     });
     addFloat(state, p.x, p.y - 30, 'Storage Chest placed! (F to open)', '#ffd54f');
   } else if (recipe.id === 'torch') {
@@ -463,8 +465,8 @@ export function craftRecipe(state, recipeId) {
   return true;
 }
 
-/** Items that fit in a storage chest (resources only — weapons stay on you). */
-export const STORABLE = ['wood', 'stone', 'berries', 'fiber', 'torch', 'meal'];
+/** Items that fit in a storage chest (resources + Golden Apple — weapons stay on you). */
+export const STORABLE = ['wood', 'stone', 'berries', 'fiber', 'torch', 'meal', 'golden_apple'];
 
 /** The open chest's index, or -1 when no chest is open. */
 export function openChestIndex(state) {
@@ -538,6 +540,31 @@ export function eatFood(state) {
   return false;
 }
 
+/** Eat a Golden Apple from the pack: +50 HP and Well-fed for 30 s. */
+export function eatGoldenApple(state) {
+  if ((state.inv.golden_apple || 0) <= 0) return false;
+  state.inv.golden_apple -= 1;
+  state.hp = Math.min(HP_MAX, state.hp + GOLDEN_APPLE.healHp);
+  state.wellFedTimer = GOLDEN_APPLE.wellFedSeconds;
+  addFloat(state, state.player.x, state.player.y - 34, `+${GOLDEN_APPLE.healHp} HP — Well-fed!`, '#ffd54f');
+  state.events.push(EVENT_EAT);
+  return true;
+}
+
+/** Fiber + Golden Apple loot when a wolf, bear or boss dies. THE ALPHA
+ * always drops one Golden Apple; a Pack Leader drops one 25% of the time. */
+function awardKillLoot(state, wolf) {
+  const loot = wolf.kind === 'boss' ? 5 : wolf.kind === 'bear' ? 2 : 1 + Math.floor(state.rng() * 2);
+  state.inv.fiber += loot;
+  state.gathered += loot;
+  const apple = wolf.kind === 'boss' || (wolf.type === 'leader' && state.rng() < 0.25);
+  if (apple) {
+    state.inv.golden_apple += 1;
+    addFloat(state, wolf.x, wolf.y - 66, 'Golden Apple! Eat it in the bag: +50 HP', '#ffd54f');
+  }
+  return loot;
+}
+
 /** Keyboard swing (Space) auto-aim: the nearest wolf or resource node within
  * 110 px of the player — close enough that the swing actually reaches
  * it — else a point in the player's facing direction. */
@@ -609,9 +636,7 @@ export function swingAxe(state, targetX, targetY) {
       state.events.push(p.weapon === 'axe' ? EVENT_HIT : EVENT_SWORD_HIT);
       if (wolf.hp <= 0) {
         state.wolvesSlain += 1;
-        const loot = wolf.kind === 'boss' ? 5 : wolf.kind === 'bear' ? 2 : 1 + Math.floor(state.rng() * 2);
-        state.inv.fiber += loot;
-        state.gathered += loot;
+        const loot = awardKillLoot(state, wolf);
         if (wolf.kind === 'boss') {
           state.bossSlain = true;
           addFloat(state, wolf.x, wolf.y - 48, `THE ALPHA is slain! +${loot} fiber`, '#ffd54f');
@@ -729,6 +754,13 @@ function spawnWolves(state) {
       slideT: 0, summoned: false, bold: true,
     });
     state.events.push(EVENT_BOSS);
+    // v4.9 boss moment: an ember burst where THE ALPHA appears, a short
+    // screen shake and a fading orange vignette — all over within a second.
+    burst(state, pos.x, pos.y - 10, '#ff9800', 16);
+    burst(state, pos.x, pos.y - 10, '#ffd54f', 12);
+    burst(state, pos.x, pos.y - 10, '#ff7043', 8);
+    state.shake = 14;
+    state.bossMoment = 0.9;
   }
   // From night 2 on, one wolf is bold: it ignores the campfire's edge, so
   // camping beside the fire is no longer 100% safe.
@@ -892,7 +924,7 @@ export function updateWorld(state, input, dt) {
 
   // --- status: Cold drains HP at night far from fire; Well-fed regens it ---
   state.cold = state.isNight && !nearLitCampfire(state, p.x, p.y, 150) && state.inv.torch <= 0;
-  state.wellFed = state.hunger > WELLFED_THRESHOLD;
+  state.wellFed = state.hunger > WELLFED_THRESHOLD || state.wellFedTimer > 0;
   if (state.cold) state.hp -= COLD_DRAIN * dt;
   if (state.wellFed) state.hp = Math.min(HP_MAX, state.hp + WELLFED_REGEN * dt);
   if (state.hp <= 0 && !state.over) {
@@ -1023,9 +1055,7 @@ export function updateWorld(state, input, dt) {
         addFloat(state, wolf.x, wolf.y - 40, 'Trap! -2', '#ff5252');
         if (wolf.hp <= 0) {
           state.wolvesSlain += 1;
-          const loot = wolf.kind === 'boss' ? 5 : wolf.kind === 'bear' ? 2 : 1 + Math.floor(state.rng() * 2);
-          state.inv.fiber += loot;
-          state.gathered += loot;
+          const loot = awardKillLoot(state, wolf);
           if (wolf.kind === 'boss') {
             state.bossSlain = true;
             addFloat(state, wolf.x, wolf.y - 48, `THE ALPHA is slain! +${loot} fiber`, '#ffd54f');
@@ -1066,9 +1096,7 @@ export function updateWorld(state, input, dt) {
         arrow.life = 0;
         if (wolf.hp <= 0) {
           state.wolvesSlain += 1;
-          const loot = wolf.kind === 'boss' ? 5 : wolf.kind === 'bear' ? 2 : 1 + Math.floor(state.rng() * 2);
-          state.inv.fiber += loot;
-          state.gathered += loot;
+          const loot = awardKillLoot(state, wolf);
           if (wolf.kind === 'boss') {
             state.bossSlain = true;
             addFloat(state, wolf.x, wolf.y - 48, `THE ALPHA is slain! +${loot} fiber`, '#ffd54f');
@@ -1131,6 +1159,8 @@ export function updateWorld(state, input, dt) {
     ? Math.min(targetAlpha, state.nightAlpha + step)
     : Math.max(targetAlpha, state.nightAlpha - step);
   state.shake = Math.max(0, state.shake - dt * 28);
+  if (state.bossMoment > 0) state.bossMoment = Math.max(0, state.bossMoment - dt);
+  if (state.wellFedTimer > 0) state.wellFedTimer = Math.max(0, state.wellFedTimer - dt);
 
   if (state.messageTimer > 0) state.messageTimer -= dt;
 }
