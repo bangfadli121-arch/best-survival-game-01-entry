@@ -48,7 +48,7 @@ export function createInput(canvas) {
     keys.add(event.key);
     const action = KEY_ACTIONS[event.key];
     if (action) pressed.add(action);
-    if (event.key >= '1' && event.key <= '6') hotbarPressed = Number(event.key);
+    if (event.key >= '1' && event.key <= '7') hotbarPressed = Number(event.key);
     if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault();
     }
