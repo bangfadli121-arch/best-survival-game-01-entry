@@ -96,6 +96,7 @@ export const RECIPES = [
   { id: 'spear', name: 'Stone Spear', cost: { wood: 2, stone: 3 }, needsFire: false, desc: '2 damage, long reach, slow swing.' },
   { id: 'torch', name: 'Torch', cost: { wood: 2, fiber: 1 }, needsFire: false, desc: 'Carried light. Wolves keep their distance.' },
   { id: 'wall', name: 'Wooden Wall', cost: { wood: 4 }, needsFire: false, desc: 'Blocks wolves. Place it in front of you.' },
+  { id: 'trap', name: 'Spike Trap', cost: { wood: 2, fiber: 1 }, needsFire: false, desc: 'Hurts wolves that step on it. One use.' },
   { id: 'meal', name: 'Cooked Meal', cost: { berries: 2 }, needsFire: true, desc: 'Restores 35 hunger. Needs a campfire.' },
 ];
 
