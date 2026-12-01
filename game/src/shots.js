@@ -3,7 +3,7 @@
 // state directly for the title), paints twice, and sets window.__shotReady so
 // a screenshot tool knows the frame is final. Same seed, same frame.
 
-import { DAY_SECONDS, NIGHT_SECONDS, STEP } from './config.js';
+import { FIRST_DAY_SECONDS, NIGHT_SECONDS, STEP } from './config.js';
 import { createWorld, updateWorld } from './world.js';
 import { SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN, spritesReady } from './render.js';
 
@@ -77,7 +77,7 @@ export function stageShot(name, rng, render) {
     state.messageTimer = 10;
   } else if (name === 'night') {
     // NIGHT: campfire and torch glow, wolves waiting outside the light.
-    fastForward(state, DAY_SECONDS + 12);
+    fastForward(state, FIRST_DAY_SECONDS + 12);
     giveStarterKit(state);
     state.player.x = 620;
     state.player.y = 400;
