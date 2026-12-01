@@ -25,7 +25,7 @@ const INK_SOFT = 'rgba(0,0,0,0.35)';
  * file never breaks the frame. In the phone preview the same names are fed
  * as data: URIs through window.__EMBERWOOD_ASSETS. */
 const SPRITES = {};
-const SPRITE_NAMES = ['player', 'wolf', 'oak', 'pine'];
+const SPRITE_NAMES = ['player', 'wolf', 'oak', 'pine', 'rock', 'bush', 'fiber', 'campfire'];
 const spritePromises = SPRITE_NAMES.map((name) => new Promise((resolve) => {
   const img = new Image();
   const override = window.__EMBERWOOD_ASSETS && window.__EMBERWOOD_ASSETS[name];
@@ -413,6 +413,27 @@ function drawRock(ctx, rock) {
     ctx.fill();
     return;
   }
+  const rockImg = spriteReady('rock');
+  if (rockImg) {
+    // Real pixel-art boulder; cracks drawn on top still show the damage.
+    drawSprite(ctx, rockImg, rock.x, rock.y + 5, s * 1.6);
+    if (rock.hits < rock.maxHits) {
+      ctx.strokeStyle = '#2f3d47';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(rock.x, rock.y - s * 0.7);
+      ctx.lineTo(rock.x + 5, rock.y - s * 0.2);
+      ctx.lineTo(rock.x - 2, rock.y + 2);
+      ctx.stroke();
+      if (rock.hits <= 1) {
+        ctx.beginPath();
+        ctx.moveTo(rock.x - s * 0.4, rock.y - s * 0.4);
+        ctx.lineTo(rock.x - s * 0.1, rock.y);
+        ctx.stroke();
+      }
+    }
+    return;
+  }
   // Faceted boulder: dark left face, bright top, mid right face.
   ctx.fillStyle = '#5d6b76';
   ctx.beginPath();
@@ -464,6 +485,15 @@ function drawRock(ctx, rock) {
 function drawBush(ctx, bush, time) {
   const sway = Math.sin(time * 1.4 + bush.x) * 1.5;
   groundShadow(ctx, bush.x, bush.y + 3, 20, 6, 0.25);
+  const bushImg = spriteReady('bush');
+  if (bushImg) {
+    // Real pixel-art berry bush. Picked clean (hits 0) it fades, so the
+    // player can still tell at a glance that the berries are gone.
+    if (bush.hits <= 0) ctx.globalAlpha = 0.45;
+    drawSprite(ctx, bushImg, bush.x + sway, bush.y + 3, 56);
+    ctx.globalAlpha = 1;
+    return;
+  }
   const bx = bush.x + sway;
   const blob = (x, y, r, c1, c2) => {
     const gg = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
@@ -499,6 +529,12 @@ function drawFiberTuft(ctx, tuft, time) {
   if (tuft.hits <= 0) return;
   const sway = Math.sin(time * 2 + tuft.x * 0.7) * 2;
   groundShadow(ctx, tuft.x, tuft.y + 1, 10, 3, 0.2);
+  const fiberImg = spriteReady('fiber');
+  if (fiberImg) {
+    // Real pixel-art wheat tuft, swaying with the wind.
+    drawSprite(ctx, fiberImg, tuft.x + sway, tuft.y + 1, 56);
+    return;
+  }
   ctx.strokeStyle = '#d9c25a';
   ctx.lineWidth = 2.5;
   ctx.lineCap = 'round';
@@ -524,6 +560,22 @@ function drawCampfire(ctx, fire) {
   ctx.beginPath();
   ctx.ellipse(fire.x, fire.y + 4, 30, 12, 0, 0, Math.PI * 2);
   ctx.fill();
+  const fireImg = spriteReady('campfire');
+  if (fireImg) {
+    // Real pixel-art campfire: stone ring, crossed logs, tall flame. The
+    // flame breathes (height wobbles with the flicker) and embers keep
+    // rising off it, so the fire feels alive instead of frozen.
+    drawSprite(ctx, fireImg, fire.x, fire.y + 4, 100 + flick);
+    for (let i = 0; i < 5; i += 1) {
+      const p = ((fire.flame * 0.7 + i * 0.23) % 1);
+      const ex = fire.x + Math.sin(i * 9.3 + fire.flame * 2) * 8 * p;
+      const ey = fire.y - 8 - p * 46;
+      ctx.globalAlpha = (1 - p) * 0.9;
+      circle(ctx, ex, ey, 1.8, i % 2 ? '#ffca28' : '#ff7043');
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
   // Stone ring: varied grey stones, each with a lit top.
   for (let i = 0; i < 7; i += 1) {
     const a = (i / 7) * Math.PI * 2;
@@ -1287,6 +1339,34 @@ function drawEndScreen(ctx, state, won) {
   ctx.fillText('Press R or click to try again', FIELD.width / 2, 414);
 }
 
+/** Daytime butterflies: three of them wander the clearing on slow looping
+ * paths, wings flapping. Day only — at night the wood belongs to the
+ * fireflies. Pure function of time, so staged screenshots stay stable. */
+function drawButterflies(ctx, state, time) {
+  if (state.isNight) return;
+  const colors = ['#fff8e7', '#ffe082', '#ffb74d'];
+  for (let i = 0; i < 3; i += 1) {
+    const hx = 320 + hash(i * 3 + 1) * 640;
+    const hy = 180 + hash(i * 3 + 2) * 320;
+    const x = hx + Math.sin(time * 0.35 + i * 2.1) * 130 + Math.sin(time * 0.9 + i) * 24;
+    const y = hy + Math.cos(time * 0.28 + i * 1.7) * 70 + Math.sin(time * 1.7 + i * 3) * 10;
+    const flap = Math.abs(Math.sin(time * 11 + i * 2));
+    const w = 3 + flap * 5;
+    const dir = Math.cos(time * 0.35 + i * 2.1) >= 0 ? 1 : -1;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(dir * 0.2);
+    ctx.fillStyle = colors[i];
+    ctx.beginPath();
+    ctx.ellipse(-w * 0.6, -2, w, 3.4, -0.5, 0, Math.PI * 2);
+    ctx.ellipse(w * 0.6, -2, w, 3.4, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3e2723';
+    ctx.fillRect(-0.8, -4, 1.6, 7);
+    ctx.restore();
+  }
+}
+
 /** Create a renderer bound to a canvas; scales the 1280x720 field to fit. */
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
@@ -1337,6 +1417,8 @@ export function createRenderer(canvas) {
       ];
       actors.sort((a, b) => a.y - b.y);
       for (const actor of actors) actor.draw();
+      // Butterflies drift over the clearing in daylight.
+      drawButterflies(ctx, state, time);
       // Particles and floating gains.
       for (const pt of state.particles) {
         ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
