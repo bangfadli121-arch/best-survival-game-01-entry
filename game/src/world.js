@@ -118,6 +118,7 @@ export function createWorld(rng) {
     trees, rocks, bushes, tufts, speckles,
     campfires: [],
     walls: [],
+    traps: [],
     wolves: [],
     particles: [],
     floats: [],
@@ -214,6 +215,15 @@ export function craftRecipe(state, recipeId) {
       hp: 4,
     });
     addFloat(state, p.x, p.y - 30, 'Wall raised!', '#d7ccc8');
+  } else if (recipe.id === 'trap') {
+    const tx = p.x + p.facing * 46;
+    const ty = p.y + p.faceY * 46 + 18;
+    state.traps.push({
+      x: Math.max(50, Math.min(FIELD.width - 50, tx)),
+      y: Math.max(110, Math.min(FIELD.height - 40, ty)),
+      armed: true,
+    });
+    addFloat(state, p.x, p.y - 30, 'Spike trap set!', '#d7ccc8');
   } else if (recipe.id === 'torch') {
     state.inv.torch += 1;
     addFloat(state, p.x, p.y - 30, '+1 Torch', '#ffe082');
@@ -695,13 +705,37 @@ export function updateWorld(state, input, dt) {
     wolf.ky *= 0.86;
     wolf.x = Math.max(20, Math.min(FIELD.width - 20, wolf.x));
     wolf.y = Math.max(110, Math.min(FIELD.height - 20, wolf.y));
-    if (d < attackRange && wolf.attackTimer <= 0 && wolf.type !== 'scout') {
+    // Spike traps: stepping on one costs 2 HP and springs it (one use).
+    for (const trap of state.traps) {
+      if (!trap.armed) continue;
+      if (dist(wolf.x, wolf.y, trap.x, trap.y) < 26) {
+        trap.armed = false;
+        wolf.hp -= 2;
+        wolf.flash = 0.25;
+        const kd = Math.hypot(wolf.x - trap.x, wolf.y - trap.y) || 1;
+        wolf.kx += ((wolf.x - trap.x) / kd) * 240;
+        wolf.ky += ((wolf.y - trap.y) / kd) * 240;
+        burst(state, trap.x, trap.y, '#e53935', 8);
+        addFloat(state, wolf.x, wolf.y - 40, 'Trap! -2', '#ff5252');
+        if (wolf.hp <= 0) {
+          state.wolvesSlain += 1;
+          const loot = wolf.kind === 'bear' ? 2 : 1 + Math.floor(state.rng() * 2);
+          state.inv.fiber += loot;
+          state.gathered += loot;
+          addFloat(state, wolf.x, wolf.y - 48, wolf.kind === 'bear' ? `Bear slain! +${loot} fiber` : `Wolf slain! +${loot} fiber`, '#e6ee9c');
+          state.events.push(EVENT_SLAY);
+        }
+        break;
+      }
+    }
+    if (wolf.hp > 0 && d < attackRange && wolf.attackTimer <= 0 && wolf.type !== 'scout') {
       wolf.attackTimer = attackCooldown;
       hurtPlayer(state, attackDamage);
     }
   }
   state.wolves = state.wolves.filter((w) => w.hp > 0);
   state.walls = state.walls.filter((w) => w.hp > 0);
+  state.traps = state.traps.filter((t) => t.armed);
 
   // --- campfire flames flicker; particles and floating text age out ---
   for (const fire of state.campfires) fire.flame += dt;
