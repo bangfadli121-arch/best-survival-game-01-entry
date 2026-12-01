@@ -4,10 +4,18 @@
 
 import {
   CAMPFIRE_GLOW_RADIUS, CYCLE_SECONDS, DAY_SECONDS, FIELD, FONT, HEARTS_MAX,
-  HOTBAR, HUNGER_MAX, NIGHTS_TO_WIN, PALETTE, PLAYER_LIGHT_RADIUS, RECIPES,
-  TORCH_LIGHT_RADIUS,
+  HOTBAR, HP_MAX, HP_PER_HEART, HUNGER_MAX, NIGHTS_TO_WIN, PALETTE, PLAYER_LIGHT_RADIUS, RECIPES,
+  TORCH_LIGHT_RADIUS, WEAPONS,
 } from './config.js';
 import { craftBlockedReason, phaseInfo } from './world.js';
+
+/** The build menu's rectangle, shared by the renderer and the click
+ * hit-test in main.js so the rows always line up. */
+export function buildMenuRect() {
+  const w = 560;
+  const h = 104 + RECIPES.length * 58;
+  return { x: (FIELD.width - w) / 2, y: (FIELD.height - h) / 2, w, h };
+}
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -186,6 +194,37 @@ function drawGround(ctx, state, time) {
   g.addColorStop(1, '#3c7a2e');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+  // Terrain variety: the pond (north-east) and the dark pine grove
+  // (north-west) break the flat green into readable zones.
+  if (state.pond) {
+    const pond = state.pond;
+    ctx.fillStyle = 'rgba(46,90,60,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(pond.x, pond.y, pond.rx + 10, pond.ry + 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const wg = ctx.createRadialGradient(pond.x, pond.y, 8, pond.x, pond.y, pond.rx);
+    wg.addColorStop(0, '#7fc4d8');
+    wg.addColorStop(0.75, '#4a90b8');
+    wg.addColorStop(1, '#35719c');
+    ctx.fillStyle = wg;
+    ctx.beginPath();
+    ctx.ellipse(pond.x, pond.y, pond.rx, pond.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(pond.x - 22, pond.y - 12, 16, 4, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(pond.x + 28, pond.y + 8, 11, 3, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (state.grove) {
+    const grove = state.grove;
+    ctx.fillStyle = 'rgba(20,50,22,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(grove.x, grove.y, grove.rx, grove.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Warm sun pool in the middle of the clearing.
   const sun = ctx.createRadialGradient(640, 320, 40, 640, 320, 520);
   sun.addColorStop(0, 'rgba(255,244,180,0.10)');
@@ -301,7 +340,7 @@ function drawTree(ctx, tree, time) {
     ctx.restore();
     return;
   }
-  const sprite = spriteReady(h2 < 0.38 ? 'pine' : 'oak');
+  const sprite = spriteReady((tree.pine || h2 < 0.38) ? 'pine' : 'oak');
   if (sprite) {
     ctx.save();
     ctx.translate(sway, 0);
@@ -321,7 +360,7 @@ function drawTree(ctx, tree, time) {
     return;
   }
   const cx = sway;
-  if (h2 < 0.38) {
+  if (tree.pine || h2 < 0.38) {
     // --- Pine: three stacked, shaded tiers with a lit edge. ---
     ctx.fillStyle = PALETTE.trunkDark;
     ctx.fillRect(-4, -20, 8, 24);
@@ -695,9 +734,25 @@ function drawWolf(ctx, wolf, time, playerX) {
   const flash = wolf.flash > 0;
   // Wolves hunt the player: face them.
   const dir = playerX !== undefined && playerX < wolf.x ? -1 : 1;
+  const isBear = wolf.kind === 'bear';
+  const sizeScale = isBear ? 1.7 : wolf.type === 'leader' ? 1.25 : wolf.type === 'scout' ? 0.9 : 1;
+  const typeColor = isBear ? '#ff8a65' : wolf.type === 'scout' ? '#4dd0e1' : wolf.type === 'leader' ? '#ffd54f' : '#ff5252';
   ctx.save();
   ctx.translate(wolf.x, wolf.y + bob * 0.4);
-  const wolfSprite = spriteReady('wolf');
+  ctx.scale(sizeScale, sizeScale);
+  // Role marker dot + HP bar, so the state machine reads at a glance.
+  ctx.fillStyle = typeColor;
+  ctx.beginPath();
+  ctx.arc(0, -46, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  if (wolf.hp < wolf.maxHp) {
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(-18, -58, 36, 5);
+    ctx.fillStyle = wolf.hp / wolf.maxHp > 0.5 ? '#7cb342' : '#ef5350';
+    ctx.fillRect(-18, -58, 36 * (wolf.hp / wolf.maxHp), 5);
+  }
+  // Bears are drawn in code (brown, big) even when the wolf sprite loads.
+  const wolfSprite = isBear ? null : spriteReady('wolf');
   if (wolfSprite) {
     groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.3);
     ctx.save();
@@ -717,8 +772,8 @@ function drawWolf(ctx, wolf, time, playerX) {
   }
   ctx.scale(dir, 1);
   groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.3);
-  const body = flash ? '#eceff1' : '#5d6b7a';
-  const dark = flash ? '#eceff1' : '#37474f';
+  const body = flash ? '#eceff1' : isBear ? '#6d4c41' : wolf.type === 'leader' ? '#455a64' : '#5d6b7a';
+  const dark = flash ? '#eceff1' : isBear ? '#4e342e' : wolf.type === 'leader' ? '#263238' : '#37474f';
   // Bushy tail.
   ctx.fillStyle = dark;
   ctx.beginPath();
@@ -797,6 +852,95 @@ function drawWolf(ctx, wolf, time, playerX) {
   ctx.restore();
 }
 
+/** The equipped weapon in the player's hand: axe, wooden sword or stone
+ * spear. Drawn for both the sprite and the code-drawn body. */
+function drawWeapon(ctx, player, y) {
+  const weapon = WEAPONS[player.weapon] || WEAPONS.axe;
+  const x = player.x;
+  const armAngle = player.swingActive
+    ? player.swingAngle - 1.6 + (1 - player.swingTimer / weapon.cooldown) * 2.4
+    : -0.7;
+  const hx = x + player.facing * 12;
+  const hy = y - 4;
+  const tipX = hx + Math.cos(armAngle) * (weapon === WEAPONS.spear ? 46 : weapon === WEAPONS.sword ? 34 : 18);
+  const tipY = hy + Math.sin(armAngle) * (weapon === WEAPONS.spear ? 46 : weapon === WEAPONS.sword ? 34 : 18);
+  if (player.weapon === 'sword') {
+    // Wooden sword: brown grip, gold guard, pale steel blade.
+    ctx.strokeStyle = '#8d6e63';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(hx + Math.cos(armAngle) * 12, hy + Math.sin(armAngle) * 12);
+    ctx.stroke();
+    const gx = hx + Math.cos(armAngle) * 12;
+    const gy = hy + Math.sin(armAngle) * 12;
+    ctx.strokeStyle = '#ffb300';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(gx - Math.sin(armAngle) * 7, gy + Math.cos(armAngle) * 7);
+    ctx.lineTo(gx + Math.sin(armAngle) * 7, gy - Math.cos(armAngle) * 7);
+    ctx.stroke();
+    const bg = ctx.createLinearGradient(gx, gy, tipX, tipY);
+    bg.addColorStop(0, '#eceff1');
+    bg.addColorStop(1, '#90a4ae');
+    ctx.strokeStyle = bg;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+    ctx.fillStyle = '#eceff1';
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - Math.cos(armAngle) * 6 - Math.sin(armAngle) * 3, tipY - Math.sin(armAngle) * 6 + Math.cos(armAngle) * 3);
+    ctx.lineTo(tipX - Math.cos(armAngle) * 6 + Math.sin(armAngle) * 3, tipY - Math.sin(armAngle) * 6 - Math.cos(armAngle) * 3);
+    ctx.closePath();
+    ctx.fill();
+  } else if (player.weapon === 'spear') {
+    // Stone spear: long shaft, lashed stone tip.
+    ctx.strokeStyle = '#8d6e63';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(hx - Math.cos(armAngle) * 10, hy - Math.sin(armAngle) * 10);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+    ctx.fillStyle = '#b0bec5';
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - Math.cos(armAngle) * 12 - Math.sin(armAngle) * 5, tipY - Math.sin(armAngle) * 12 + Math.cos(armAngle) * 5);
+    ctx.lineTo(tipX - Math.cos(armAngle) * 12 + Math.sin(armAngle) * 5, tipY - Math.sin(armAngle) * 12 - Math.cos(armAngle) * 5);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Axe: wooden handle + steel head.
+    const axeX = hx + Math.cos(armAngle) * 18;
+    const axeY = hy + Math.sin(armAngle) * 18;
+    ctx.strokeStyle = '#8d6e63';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(axeX, axeY);
+    ctx.stroke();
+    const ag = ctx.createLinearGradient(axeX, axeY - 6, axeX + 10, axeY + 6);
+    ag.addColorStop(0, '#eceff1');
+    ag.addColorStop(1, '#78909c');
+    ctx.fillStyle = ag;
+    ctx.beginPath();
+    ctx.moveTo(axeX, axeY);
+    ctx.lineTo(axeX + 11, axeY - 5);
+    ctx.lineTo(axeX + 11, axeY + 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(axeX + 2, axeY - 3);
+    ctx.lineTo(axeX + 9, axeY - 4);
+    ctx.stroke();
+  }
+}
+
 function drawPlayer(ctx, player, time, hasTorch) {
   const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * 3 : Math.sin(time * 2) * 0.8;
   const flash = player.hurtFlash > 0 && Math.floor(time * 14) % 2 === 0;
@@ -811,7 +955,7 @@ function drawPlayer(ctx, player, time, hasTorch) {
     ctx.save();
     ctx.translate(x, y + 12);
     if (player.facing < 0) ctx.scale(-1, 1);
-    if (player.swingActive) ctx.rotate((1 - player.swingTimer / 0.34 - 0.5) * 0.25);
+    if (player.swingActive) ctx.rotate((1 - player.swingTimer / (WEAPONS[player.weapon] || WEAPONS.axe).cooldown - 0.5) * 0.25);
     ctx.translate(-x, -(y + 12));
     drawSprite(ctx, playerSprite, x, y + 12, 62);
     ctx.restore();
@@ -890,37 +1034,8 @@ function drawPlayer(ctx, player, time, hasTorch) {
   ctx.moveTo(x + 2 + player.facing, y - 23.5);
   ctx.lineTo(x + 5 + player.facing, y - 23.5);
   ctx.stroke();
-  // Axe in hand, angled by the swing.
-  const armAngle = player.swingActive
-    ? player.swingAngle - 1.6 + (1 - player.swingTimer / 0.34) * 2.4
-    : -0.7;
-  const hx = x + player.facing * 12;
-  const hy = y - 4;
-  const axeX = hx + Math.cos(armAngle) * 18;
-  const axeY = hy + Math.sin(armAngle) * 18;
-  ctx.strokeStyle = '#8d6e63';
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.moveTo(hx, hy);
-  ctx.lineTo(axeX, axeY);
-  ctx.stroke();
-  const ag = ctx.createLinearGradient(axeX, axeY - 6, axeX + 10, axeY + 6);
-  ag.addColorStop(0, '#eceff1');
-  ag.addColorStop(1, '#78909c');
-  ctx.fillStyle = ag;
-  ctx.beginPath();
-  ctx.moveTo(axeX, axeY);
-  ctx.lineTo(axeX + 11, axeY - 5);
-  ctx.lineTo(axeX + 11, axeY + 7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(axeX + 2, axeY - 3);
-  ctx.lineTo(axeX + 9, axeY - 4);
-  ctx.stroke();
   } // else: code-drawn body (fallback when the sprite has not loaded)
+  drawWeapon(ctx, player, y);
   // Held torch: little flame + glow in the off hand.
   if (hasTorch) {
     const tx = x - player.facing * 13;
@@ -938,7 +1053,8 @@ function drawPlayer(ctx, player, time, hasTorch) {
   ctx.restore();
   // Swing arc swoosh, fading as the swing finishes.
   if (player.swingActive) {
-    const progress = 1 - player.swingTimer / 0.34;
+    const weapon = WEAPONS[player.weapon] || WEAPONS.axe;
+    const progress = 1 - player.swingTimer / weapon.cooldown;
     ctx.save();
     ctx.globalAlpha = 0.7 * (1 - progress);
     ctx.strokeStyle = '#fffde7';
@@ -952,7 +1068,11 @@ function drawPlayer(ctx, player, time, hasTorch) {
 }
 
 function drawNight(ctx, state, time) {
-  if (!state.isNight) return;
+  // Smooth transition: nightAlpha eases 0 -> 1 over ~3 s at dusk, back at dawn.
+  const alpha = state.nightAlpha || 0;
+  if (alpha < 0.02) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
   // Moon with a cold glow, below the HUD bar so it is never clipped.
   const mg = ctx.createRadialGradient(1140, 120, 8, 1140, 120, 95);
   mg.addColorStop(0, 'rgba(230,235,255,0.35)');
@@ -1040,6 +1160,7 @@ function drawNight(ctx, state, time) {
   for (const fire of state.campfires) {
     if (fire.lit) drawCampfire(ctx, fire);
   }
+  ctx.restore();
 }
 
 function drawHUD(ctx, state, screen) {
@@ -1048,10 +1169,25 @@ function drawHUD(ctx, state, screen) {
   const barCY = topY + 28; // vertical centre of the top bar
   // --- top glass bar, three zones split by hairlines: vitals | cycle | goal+pack ---
   glassPanel(ctx, 10, topY, 1260, 56, 12);
-  // Zone A — vitals: hearts + hunger, centred on the bar's middle line.
+  // Zone A — vitals: hearts (100 HP = 5 hearts, 20 HP each) + HP number + hunger.
+  const hp = state.hp ?? HP_MAX;
   for (let i = 0; i < HEARTS_MAX; i += 1) {
-    drawHeart(ctx, 40 + i * 28, barCY, 24, i < state.hearts);
+    const full = hp >= (i + 1) * HP_PER_HEART;
+    const partial = !full && hp > i * HP_PER_HEART;
+    if (partial) {
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      drawHeart(ctx, 40 + i * 28, barCY, 24, true);
+      ctx.restore();
+    } else {
+      drawHeart(ctx, 40 + i * 28, barCY, 24, full);
+    }
   }
+  ctx.fillStyle = PALETTE.text;
+  ctx.font = 'bold 12px ' + FONT;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${Math.round(hp)}`, 170, barCY);
   // Hunger: small-caps label above the bar, number at its right end.
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 9px ' + FONT;
@@ -1076,6 +1212,19 @@ function drawHUD(ctx, state, screen) {
   ctx.fillStyle = PALETTE.text;
   ctx.font = 'bold 13px ' + FONT;
   ctx.fillText(`${Math.round(state.hunger)}`, 384, barCY);
+  // Status effects, tucked under the hunger bar: Cold at night far from fire,
+  // Well-fed while hunger stays above 80%.
+  if (state.cold || state.wellFed) {
+    ctx.font = 'bold 9px ' + FONT;
+    ctx.textAlign = 'left';
+    if (state.cold) {
+      ctx.fillStyle = '#90caf9';
+      ctx.fillText('❄ COLD −1 HP/s — get to a fire!', 196, topY + 44);
+    } else {
+      ctx.fillStyle = '#a5d6a7';
+      ctx.fillText('🍖 WELL-FED +1 HP/s', 196, topY + 44);
+    }
+  }
   hairlineV(ctx, 448, topY + 10, topY + 46);
   // Zone B — cycle: night pips | day dial | day + countdown.
   // Night pips: one small moon per night, filled gold for each night survived.
@@ -1133,16 +1282,21 @@ function drawHUD(ctx, state, screen) {
   ctx.fillStyle = PALETTE.muted;
   ctx.fillText(next, 664, barCY + 9);
   hairlineV(ctx, 816, topY + 10, topY + 46);
-  // Zone C — goal (one line) + pack (stacked icon-over-count chips).
+  // Zone C — named objective (one line) + pack (stacked icon-over-count chips).
+  const aliveWolves = state.wolves.filter((w) => w.hp > 0 && w.kind === 'wolf').length;
+  const aliveBears = state.wolves.filter((w) => w.hp > 0 && w.kind === 'bear').length;
+  ctx.fillStyle = GOLD_DIM;
+  ctx.font = 'bold 9px ' + FONT;
   ctx.textAlign = 'left';
+  ctx.fillText('OBJECTIVE', 832, topY + 11);
   ctx.font = 'bold 12px ' + FONT;
   ctx.fillStyle = PALETTE.parchment;
   const objective = state.won
     ? 'You survived all 5 nights!'
     : state.isNight
-      ? `Survive the night — ${state.wolves.filter((w) => w.hp > 0).length} wolves out`
+      ? `Survive the night — ${aliveWolves} wolves${aliveBears > 0 ? ` + ${aliveBears} bear${aliveBears > 1 ? 's' : ''}` : ''} out`
       : `Gather by day — survive ${NIGHTS_TO_WIN} nights`;
-  ctx.fillText(objective, 832, barCY);
+  ctx.fillText(objective, 832, barCY + 4);
   const chips = [
     ['🪵', state.inv.wood],
     ['🪨', state.inv.stone],
@@ -1169,6 +1323,79 @@ function drawHUD(ctx, state, screen) {
     chipX += 34;
   }
 
+  // --- day progress bar under the top bar: fills toward nightfall / dawn ---
+  const progX = 10;
+  const progW = 1260;
+  const progY = topY + 60;
+  const progH = 4;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  panel(ctx, progX, progY, progW, progH, 2);
+  ctx.fill();
+  const progFrac = info.total > 0 ? Math.min(1, state.timeInPhase / info.total) : 0;
+  const urgent = !state.isNight && info.left <= 10;
+  ctx.fillStyle = urgent ? '#ef5350' : state.isNight ? '#90caf9' : '#ffd54f';
+  if (progFrac > 0.01) {
+    panel(ctx, progX, progY, progW * progFrac, progH, 2);
+    ctx.fill();
+  }
+  // Dusk countdown banner (replaces the message line while it is up).
+  if (urgent) {
+    const blink = 0.6 + 0.4 * Math.sin(state.time * 6);
+    ctx.save();
+    ctx.globalAlpha = blink;
+    ctx.font = 'bold 14px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ff8a80';
+    ctx.fillText(`Night falls in ${Math.ceil(info.left)}s — get to your fire!`, FIELD.width / 2, progY + 22);
+    ctx.restore();
+  }
+
+  // --- minimap, bottom left: pond, fires, walls, enemies, player ---
+  const mapX = 10;
+  const mapY = FIELD.height - 100;
+  const mapW = 150;
+  const mapH = 84;
+  glassPanel(ctx, mapX, mapY, mapW, mapH, 8);
+  const mx = (x) => mapX + (x / FIELD.width) * mapW;
+  const my = (y) => mapY + (y / FIELD.height) * mapH;
+  if (state.pond) {
+    ctx.fillStyle = 'rgba(74,144,184,0.8)';
+    ctx.beginPath();
+    ctx.ellipse(mx(state.pond.x), my(state.pond.y), (state.pond.rx / FIELD.width) * mapW, (state.pond.ry / FIELD.height) * mapH, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const wall of state.walls) {
+    ctx.fillStyle = '#a1887f';
+    ctx.fillRect(mx(wall.x) - 1, my(wall.y) - 1, 2, 2);
+  }
+  for (const fire of state.campfires) {
+    if (!fire.lit) continue;
+    ctx.fillStyle = '#ff9800';
+    ctx.beginPath();
+    ctx.arc(mx(fire.x), my(fire.y), 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const w of state.wolves) {
+    if (w.hp <= 0) continue;
+    ctx.fillStyle = w.kind === 'bear' ? '#ff7043' : '#ef5350';
+    ctx.beginPath();
+    ctx.arc(mx(w.x), my(w.y), w.kind === 'bear' ? 4 : 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(mx(state.player.x), my(state.player.y), 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(mx(state.player.x), my(state.player.y), 4.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = GOLD_DIM;
+  ctx.font = 'bold 8px ' + FONT;
+  ctx.textAlign = 'left';
+  ctx.fillText('MAP', mapX + 6, mapY + 10);
+
   // --- hotbar, bottom centre ---
   const slotW = 56;
   const barW = slotW * 5 + 12;
@@ -1176,8 +1403,9 @@ function drawHUD(ctx, state, screen) {
   const barY = FIELD.height - 66;
   glassPanel(ctx, barX, barY, barW, 56, 12);
   const counts = [null, state.inv.wood, state.inv.stone, state.inv.berries, state.inv.fiber];
-  const icons = ['🪓', '🪵', '🪨', '🫐', '🌾'];
-  const labels = ['Axe', 'Wood', 'Stone', 'Berry', 'Fiber'];
+  const weapon = WEAPONS[state.player.weapon] || WEAPONS.axe;
+  const icons = [weapon.icon, '🪵', '🪨', '🫐', '🌾'];
+  const labels = [weapon.name, 'Wood', 'Stone', 'Berry', 'Fiber'];
   for (let i = 0; i < 5; i += 1) {
     const sx = barX + 6 + i * slotW;
     const selected = state.selectedSlot === i;
@@ -1212,8 +1440,9 @@ function drawHUD(ctx, state, screen) {
     ctx.fillText(String(i + 1), sx + 4, barY + 15);
   }
 
-  // --- transient message line ---
-  if (state.messageTimer > 0) {
+  // --- transient message line (hidden while the dusk countdown is up) ---
+  const duskCountdown = !state.isNight && info.left <= 10;
+  if (state.messageTimer > 0 && !duskCountdown) {
     ctx.font = 'bold 15px ' + FONT;
     ctx.textAlign = 'center';
     const w = ctx.measureText(state.message).width + 32;
@@ -1223,7 +1452,7 @@ function drawHUD(ctx, state, screen) {
   }
 
   // --- controls hint, tucked into a quiet pill at the bottom right ---
-  const hint = 'WASD move  •  Click / Space chop  •  E eat  •  B build  •  P pause';
+  const hint = `${state.muted ? '🔇 ' : ''}WASD move  •  Click / Space attack  •  Q weapon  •  E eat  •  B build  •  M ${state.muted ? 'unmute' : 'mute'}  •  P pause`;
   ctx.font = '11px ' + FONT;
   ctx.textAlign = 'left';
   const hintW = ctx.measureText(hint).width + 24;
@@ -1243,10 +1472,7 @@ function drawHUD(ctx, state, screen) {
 function drawBuildMenu(ctx, state) {
   ctx.fillStyle = 'rgba(5,8,5,0.55)';
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-  const w = 560;
-  const h = 330;
-  const x = (FIELD.width - w) / 2;
-  const y = (FIELD.height - h) / 2;
+  const { x, y, w, h } = buildMenuRect();
   glassPanel(ctx, x, y, w, h, 14);
   ctx.textAlign = 'center';
   ctx.save();
@@ -1258,7 +1484,7 @@ function drawBuildMenu(ctx, state) {
   ctx.restore();
   ctx.font = '13px ' + FONT;
   ctx.fillStyle = PALETTE.muted;
-  ctx.fillText('Click a recipe or press 1-4 to craft it  •  B to close', FIELD.width / 2, y + 62);
+  ctx.fillText(`Click a recipe or press 1-${RECIPES.length} to craft it  •  B to close`, FIELD.width / 2, y + 62);
   hairlineH(ctx, x + 24, x + w - 24, y + 72);
   RECIPES.forEach((recipe, i) => {
     const ry = y + 80 + i * 58;
@@ -1353,7 +1579,7 @@ function drawTitle(ctx, state, time) {
   ctx.font = 'bold 18px ' + FONT;
   ctx.fillText('▶  Click or press Enter to play', FIELD.width / 2, 408);
   // Controls, tucked into a quiet pill so the line reads as one unit.
-  const keys = 'WASD move  •  Click / Space chop  •  1-5 hotbar  •  E eat  •  B build  •  P pause';
+  const keys = 'WASD move  •  Click / Space attack  •  Q weapon  •  1-5 hotbar  •  E eat  •  B build  •  M mute  •  P pause';
   ctx.font = '14px ' + FONT;
   const keysW = ctx.measureText(keys).width + 36;
   ctx.fillStyle = 'rgba(10,14,8,0.4)';
@@ -1479,6 +1705,11 @@ export function createRenderer(canvas) {
     /** Paint one frame of the given screen over the world state. */
     draw(state, screen, time) {
       ctx.clearRect(0, 0, FIELD.width, FIELD.height);
+      // Screen shake on damage: the world (not the HUD) jolts briefly.
+      ctx.save();
+      if (state.shake > 0) {
+        ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+      }
       drawGround(ctx, state, time);
       for (const tuft of state.tufts) drawFiberTuft(ctx, tuft, time);
       for (const bush of state.bushes) drawBush(ctx, bush, time);
@@ -1505,7 +1736,12 @@ export function createRenderer(canvas) {
       for (const actor of actors) actor.draw();
       // Butterflies drift over the clearing in daylight.
       drawButterflies(ctx, state, time);
-      // Particles and floating gains.
+      drawNight(ctx, state, time);
+      // Characters stay readable at night: paint the player and wolves once
+      // more on top of the dark, so the threat and the hero never vanish.
+      for (const actor of actors) actor.draw();
+      // Particles and floating gains, AFTER the night overlay so damage
+      // numbers and hit sparks stay crisp and readable in the dark.
       for (const pt of state.particles) {
         ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
         circle(ctx, pt.x, pt.y, pt.size, pt.color);
@@ -1519,10 +1755,7 @@ export function createRenderer(canvas) {
         ctx.fillText(f.text, f.x, f.y);
       }
       ctx.globalAlpha = 1;
-      drawNight(ctx, state, time);
-      // Characters stay readable at night: paint the player and wolves once
-      // more on top of the dark, so the threat and the hero never vanish.
-      for (const actor of actors) actor.draw();
+      ctx.restore();
 
       if (screen === SCREEN_TITLE) {
         drawTitle(ctx, state, time);
