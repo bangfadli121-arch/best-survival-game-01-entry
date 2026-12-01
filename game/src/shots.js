@@ -95,6 +95,13 @@ export function stageShot(name, rng, render) {
     if (tree) { tree.x = 470; tree.y = 372; tree.hits = 2; }
     placeCamp(state, 700, 430);
     placeWallRow(state, 780, 470, 3);
+    // v4.9: a golden chest stands by the campfire so the cover reads
+    // different from v4.7 at a glance; the hero already holds a Golden Apple.
+    state.chests.push({
+      x: 650, y: 470,
+      items: { wood: 0, stone: 0, berries: 0, fiber: 0, torch: 0, meal: 0, golden_apple: 0 },
+    });
+    state.inv.golden_apple = 1;
     placeBoss(state, 640, 388, 22);
     placeWolf(state, 1090, 300, 'scout');
     state.floats.push({ x: 640, y: 300, text: '-2', color: '#ff5252', life: 1.0 });
@@ -134,6 +141,57 @@ export function stageShot(name, rng, render) {
     state.hunger = 55;
     state.message = 'Night 5 — THE ALPHA has come!';
     state.messageTimer = 10;
+    // v4.9: the boss moment is caught mid-burst — embers flying off THE
+    // ALPHA, vignette up, banner glowing gold.
+    state.inv.golden_apple = 1;
+    state.bossMoment = 0.55;
+    state.shake = 10;
+    for (let i = 0; i < 26; i += 1) {
+      const a = (i / 26) * Math.PI * 2;
+      const sp = 40 + (i % 5) * 18;
+      state.particles.push({
+        x: 880, y: 290, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30,
+        life: 0.6, maxLife: 0.9, color: ['#ff9800', '#ffd54f', '#ff7043'][i % 3], size: 2 + (i % 3),
+      });
+    }
+  } else if (name === 'bossmoment') {
+    // v4.9 verification only: THE ALPHA's spawn moment, full HP, centre
+    // frame — ember burst frozen mid-flight, vignette up, banner glowing.
+    fastForward(state, FIRST_DAY_SECONDS + NIGHT_SECONDS + DAY_SECONDS + NIGHT_SECONDS + 10);
+    giveStarterKit(state);
+    state.day = 5;
+    state.isNight = true;
+    state.nightAlpha = 1;
+    state.cold = false;
+    state.inv.wood = 14;
+    state.inv.stone = 9;
+    state.inv.sword = 1;
+    state.inv.golden_apple = 1;
+    state.player.weapon = 'sword';
+    state.player.x = 620;
+    state.player.y = 400;
+    state.inv.torch = 2;
+    state.nightComp = { wolves: 12, bears: 2, boss: 1 };
+    placeCamp(state, 700, 430);
+    placeWallRow(state, 780, 470, 3);
+    state.wolves = [];
+    placeBoss(state, 880, 300, 30);
+    placeWolf(state, 940, 560, 'aggressive');
+    placeWolf(state, 1080, 520, 'scout');
+    state.bossMoment = 0.6;
+    state.shake = 10;
+    for (let i = 0; i < 30; i += 1) {
+      const a = (i / 30) * Math.PI * 2;
+      const sp = 40 + (i % 5) * 20;
+      state.particles.push({
+        x: 880, y: 290, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30,
+        life: 0.65, maxLife: 0.9, color: ['#ff9800', '#ffd54f', '#ff7043'][i % 3], size: 2 + (i % 3),
+      });
+    }
+    state.hp = 100;
+    state.hunger = 80;
+    state.message = 'Night 5 — THE ALPHA has come!';
+    state.messageTimer = 10;
   } else if (name === 'build') {
     // Build menu open over a lived-in day camp, with enough for every recipe.
     fastForward(state, 26);
@@ -156,6 +214,7 @@ export function stageShot(name, rng, render) {
     state.inv.wood = 14;
     state.inv.stone = 9;
     state.inv.sword = 1;
+    state.inv.golden_apple = 1;
     state.player.weapon = 'sword';
     state.player.x = 600;
     state.player.y = 400;
@@ -172,6 +231,7 @@ export function stageShot(name, rng, render) {
     state.inv.wood = 14;
     state.inv.stone = 9;
     state.inv.sword = 1;
+    state.inv.golden_apple = 1;
     state.player.weapon = 'sword';
     state.player.x = 660;
     state.player.y = 420;
@@ -181,7 +241,7 @@ export function stageShot(name, rng, render) {
     placeWallRow(state, 780, 470, 2);
     state.chests.push({
       x: 740, y: 470,
-      items: { wood: 3, stone: 2, berries: 4, fiber: 1, torch: 0, meal: 1 },
+      items: { wood: 3, stone: 2, berries: 4, fiber: 1, torch: 0, meal: 1, golden_apple: 1 },
     });
     state.chestOpen = 0;
     state.inventoryOpen = true;
