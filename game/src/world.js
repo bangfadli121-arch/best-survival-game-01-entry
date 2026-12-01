@@ -2,14 +2,19 @@
 // day/night clock and crafting. Pure simulation; rendering lives in render.js.
 
 import {
-  BUSH, CAMPFIRE_HEAL, CYCLE_SECONDS, DAY_SECONDS, FIBER_TUFT, FIELD, FIRST_DAY_SECONDS, FOOD,
-  HEARTS_MAX, HUNGER_DRAIN_DAY, HUNGER_DRAIN_NIGHT, HUNGER_MAX, NIGHTS_TO_WIN,
-  NIGHT_SECONDS, PLAYER, RECIPES, ROCK, STARVE_TICK, TREE, WOLF,
+  BEAR, BUSH, CAMPFIRE_HEAL, COLD_DRAIN, CYCLE_SECONDS, DAY_SECONDS, FIBER_TUFT, FIELD, FIRST_DAY_SECONDS, FOOD,
+  HP_MAX, HP_PER_HEART, HUNGER_DRAIN_DAY, HUNGER_DRAIN_NIGHT, HUNGER_MAX, NIGHTS_TO_WIN,
+  NIGHT_COMP, NIGHT_SECONDS, PLAYER, RECIPES, ROCK, STARVE_TICK, TREE, WEAPONS, WEAPON_ORDER,
+  WELLFED_REGEN, WELLFED_THRESHOLD, WOLF,
 } from './config.js';
 import { randomInt, randomRange } from './random.js';
 
 export const EVENT_HIT = 'hit';
 export const EVENT_SWING = 'swing';
+export const EVENT_SWORD_SWING = 'swordSwing';
+export const EVENT_SWORD_HIT = 'swordHit';
+export const EVENT_SLAY = 'slay';
+export const EVENT_BEAR = 'bear';
 export const EVENT_OVER = 'over';
 export const EVENT_WIN = 'win';
 export const EVENT_CHOP = 'chop';
@@ -67,6 +72,19 @@ export function createWorld(rng) {
   const tufts = scatter(rng, 18, 44, [...trees, ...rocks, ...bushes]).map((p) => ({
     ...p, kind: 'fiber', hits: FIBER_TUFT.hits, maxHits: FIBER_TUFT.hits,
   }));
+  // Terrain variety: a pond (north-east) and a dark pine grove (north-west)
+  // so the world is not one flat green. Both are visual zones; the pond is
+  // shallow and walkable, the grove is just darker ground + pines.
+  const pond = { x: 1060, y: 195, rx: 95, ry: 52 };
+  const grove = { x: 185, y: 205, rx: 150, ry: 105 };
+  for (let i = 0; i < 5; i += 1) {
+    trees.push({
+      x: grove.x + (rng() - 0.5) * grove.rx * 1.5,
+      y: grove.y + (rng() - 0.5) * grove.ry * 1.4,
+      kind: 'tree', hits: TREE.hits, maxHits: TREE.hits,
+      sway: rng() * Math.PI * 2, pine: true,
+    });
+  }
 
   return {
     rng,
@@ -76,16 +94,26 @@ export function createWorld(rng) {
     timeInPhase: 0,
     phaseTotal: FIRST_DAY_SECONDS,
     duskWarned: false,
+    pond,
+    grove,
+    emberTimer: 0,
+    leafTimer: 0,
+    nightComp: { wolves: 0, bears: 0 },
+    muted: false,
+    nightAlpha: 0,
+    shake: 0,
+    cold: false,
+    wellFed: false,
     player: {
       x: SPAWN.x, y: SPAWN.y, vx: 0, vy: 0, facing: 1, faceY: 0,
       walkPhase: 0, moving: false, swingTimer: 0, swingAngle: 0,
-      swingActive: false, invulnerable: 0, hurtFlash: 0,
+      swingActive: false, invulnerable: 0, hurtFlash: 0, weapon: 'axe',
     },
-    hearts: HEARTS_MAX,
+    hp: HP_MAX,
     hunger: HUNGER_MAX,
     starveTimer: 0,
     healTimer: 0,
-    inv: { wood: 0, stone: 0, berries: 0, fiber: 0, torch: 0, meal: 0 },
+    inv: { wood: 0, stone: 0, berries: 0, fiber: 0, torch: 0, meal: 0, sword: 0, spear: 0 },
     selectedSlot: 0,
     trees, rocks, bushes, tufts, speckles,
     campfires: [],
@@ -189,6 +217,10 @@ export function craftRecipe(state, recipeId) {
   } else if (recipe.id === 'torch') {
     state.inv.torch += 1;
     addFloat(state, p.x, p.y - 30, '+1 Torch', '#ffe082');
+  } else if (recipe.id === 'sword' || recipe.id === 'spear') {
+    state.inv[recipe.id] += 1;
+    p.weapon = recipe.id;
+    addFloat(state, p.x, p.y - 30, `${recipe.name} equipped! (Q to switch)`, '#ffe082');
   } else if (recipe.id === 'meal') {
     state.inv.meal += 1;
     addFloat(state, p.x, p.y - 30, '+1 Cooked Meal', '#ffcc80');
@@ -197,6 +229,15 @@ export function craftRecipe(state, recipeId) {
   state.events.push(EVENT_CRAFT);
   burst(state, p.x, p.y - 10, '#ffeb3b', 10);
   return true;
+}
+
+/** Cycle to the next owned weapon (axe is always owned). */
+export function cycleWeapon(state) {
+  const owned = WEAPON_ORDER.filter((w) => w === 'axe' || (state.inv[w] || 0) > 0);
+  const i = owned.indexOf(state.player.weapon);
+  state.player.weapon = owned[(i + 1) % owned.length];
+  addFloat(state, state.player.x, state.player.y - 30, `${WEAPONS[state.player.weapon].name} ready`, '#ffe082');
+  return state.player.weapon;
 }
 
 /** Eat the best food available: cooked meal first, else a raw berry. */
@@ -221,10 +262,11 @@ export function eatFood(state) {
 }
 
 /** Keyboard swing (Space) auto-aim: the nearest wolf or resource node within
- * 110 px of the player — close enough that the 72 px swing actually reaches
+ * 110 px of the player — close enough that the swing actually reaches
  * it — else a point in the player's facing direction. */
 export function nearestSwingTarget(state) {
   const p = state.player;
+  const weapon = WEAPONS[p.weapon] || WEAPONS.axe;
   let best = null;
   let bestD = 110;
   for (const wolf of state.wolves) {
@@ -245,14 +287,15 @@ export function nearestSwingTarget(state) {
     }
   }
   if (best) return best;
-  return { x: p.x + p.facing * PLAYER.swingRange, y: p.y + p.faceY * PLAYER.swingRange };
+  return { x: p.x + p.facing * weapon.range, y: p.y + p.faceY * weapon.range };
 }
 
-/** Swing the axe toward a point: harvest a resource or hit a wolf. */
+/** Swing the equipped weapon toward a point: harvest a resource or hit a wolf. */
 export function swingAxe(state, targetX, targetY) {
   const p = state.player;
+  const weapon = WEAPONS[p.weapon] || WEAPONS.axe;
   if (p.swingTimer > 0 || state.over || state.won) return;
-  p.swingTimer = PLAYER.swingCooldown;
+  p.swingTimer = weapon.cooldown;
   p.swingActive = true;
   const dx = targetX - p.x;
   const dy = targetY - p.y;
@@ -260,24 +303,28 @@ export function swingAxe(state, targetX, targetY) {
   p.facing = dx / len;
   p.faceY = dy / len;
   p.swingAngle = Math.atan2(dy, dx);
-  const reachX = p.x + p.facing * PLAYER.swingRange;
-  const reachY = p.y + p.faceY * PLAYER.swingRange;
+  const reachX = p.x + p.facing * weapon.range;
+  const reachY = p.y + p.faceY * weapon.range;
 
-  // Wolves first: a hit hurts, a kill drops fur (fiber).
+  // Wolves and bears first: a hit hurts, a kill drops fiber.
   for (const wolf of state.wolves) {
     if (wolf.hp <= 0) continue;
-    if (dist(reachX, reachY, wolf.x, wolf.y) < 46) {
-      wolf.hp -= 1;
+    const hitR = wolf.kind === 'bear' ? 58 : 46;
+    if (dist(reachX, reachY, wolf.x, wolf.y) < hitR) {
+      wolf.hp -= weapon.damage;
       wolf.flash = 0.25;
-      wolf.kx = p.facing * 260;
-      wolf.ky = p.faceY * 260;
-      burst(state, wolf.x, wolf.y - 10, '#b0bec5', 8);
-      state.events.push(EVENT_HIT);
+      wolf.kx = p.facing * weapon.knock;
+      wolf.ky = p.faceY * weapon.knock;
+      addFloat(state, wolf.x, wolf.y - 30, `-${weapon.damage}`, '#ff5252');
+      burst(state, wolf.x, wolf.y - 10, '#ef5350', 8);
+      state.events.push(p.weapon === 'axe' ? EVENT_HIT : EVENT_SWORD_HIT);
       if (wolf.hp <= 0) {
         state.wolvesSlain += 1;
-        state.inv.fiber += 2;
-        state.gathered += 2;
-        addFloat(state, wolf.x, wolf.y - 26, '+2 fiber (wolf pelt)', '#e6ee9c');
+        const loot = wolf.kind === 'bear' ? 2 : 1 + Math.floor(state.rng() * 2);
+        state.inv.fiber += loot;
+        state.gathered += loot;
+        addFloat(state, wolf.x, wolf.y - 48, wolf.kind === 'bear' ? `Bear slain! +${loot} fiber` : `Wolf slain! +${loot} fiber`, '#e6ee9c');
+        state.events.push(EVENT_SLAY);
       }
       return;
     }
@@ -300,8 +347,8 @@ export function swingAxe(state, targetX, targetY) {
     }
   }
   if (!best) {
-    // A swing through empty air still whooshes.
-    state.events.push(EVENT_SWING);
+    // A swing through empty air still whooshes (sharper for a blade).
+    state.events.push(p.weapon === 'axe' ? EVENT_SWING : EVENT_SWORD_SWING);
     return;
   }
   const node = best.node;
@@ -336,30 +383,55 @@ export function swingAxe(state, targetX, targetY) {
   state.events.push(EVENT_PICKUP);
 }
 
+function spawnEdge(rng) {
+  const side = rng();
+  if (side < 0.25) return { x: 40, y: 140 + rng() * 540 };
+  if (side < 0.5) return { x: FIELD.width - 40, y: 140 + rng() * 540 };
+  if (side < 0.75) return { x: 60 + rng() * 1160, y: 120 };
+  return { x: 60 + rng() * 1160, y: FIELD.height - 40 };
+}
+
 function spawnWolves(state) {
-  const count = Math.min(1 + state.day, 5);
-  state.nightSpawned = count;
+  const comp = NIGHT_COMP[Math.min(state.day, 5)] || NIGHT_COMP[5];
+  state.nightComp = { wolves: comp.wolves, bears: comp.bears };
+  state.nightSpawned = comp.wolves + comp.bears;
   const first = state.wolves.length;
-  for (let i = 0; i < count; i += 1) {
-    const side = state.rng();
-    let x;
-    let y;
-    if (side < 0.25) { x = 40; y = 140 + state.rng() * 540; }
-    else if (side < 0.5) { x = FIELD.width - 40; y = 140 + state.rng() * 540; }
-    else if (side < 0.75) { x = 60 + state.rng() * 1160; y = 120; }
-    else { x = 60 + state.rng() * 1160; y = FIELD.height - 40; }
+  // Enemy state machine, three roles:
+  // - Scout: orbits the firelight's edge, watches, never attacks directly.
+  // - Aggressive: hunts the player, slides around walls to find a gap.
+  // - Pack Leader (night 4+): bigger, tougher, howls in 2 reinforcements.
+  const leaders = state.day >= 4 ? 1 : 0;
+  const scouts = state.day >= 2 ? 2 : 0;
+  for (let i = 0; i < comp.wolves; i += 1) {
+    const pos = spawnEdge(state.rng);
+    let type = 'aggressive';
+    let hp = WOLF.hp;
+    if (i < leaders) { type = 'leader'; hp = 5; }
+    else if (i < leaders + scouts) type = 'scout';
     state.wolves.push({
-      x, y, hp: WOLF.hp, flash: 0, kx: 0, ky: 0,
-      attackTimer: 0, phase: state.rng() * Math.PI * 2, howled: false,
+      kind: 'wolf', type, x: pos.x, y: pos.y, hp, maxHp: hp,
+      flash: 0, kx: 0, ky: 0, attackTimer: 0, phase: state.rng() * Math.PI * 2,
+      howled: false, lungeT: 2 + state.rng() * 2, lunging: 0, fleeT: 0,
+      slideT: 0, summoned: false, bold: false,
+    });
+  }
+  for (let i = 0; i < comp.bears; i += 1) {
+    const pos = spawnEdge(state.rng);
+    state.wolves.push({
+      kind: 'bear', type: 'bear', x: pos.x, y: pos.y, hp: BEAR.hp, maxHp: BEAR.hp,
+      flash: 0, kx: 0, ky: 0, attackTimer: 0, phase: state.rng() * Math.PI * 2,
+      howled: false, lungeT: 0, lunging: 0, fleeT: 0,
+      slideT: 0, summoned: false, bold: true,
     });
   }
   // From night 2 on, one wolf is bold: it ignores the campfire's edge, so
   // camping beside the fire is no longer 100% safe.
-  if (state.day >= 2 && state.wolves.length > first) {
+  if (comp.bold > 0 && state.wolves.length > first) {
     state.wolves[first].bold = true;
   }
   state.events.push(EVENT_HOWL);
-  state.message = `Night ${state.day} — shadow wolves are hunting!`;
+  if (comp.bears > 0) state.events.push(EVENT_BEAR);
+  state.message = `Night ${state.day} — ${comp.wolves} wolves${comp.bears > 0 ? ` + ${comp.bears} bear${comp.bears > 1 ? 's' : ''}` : ''} are hunting!`;
   state.messageTimer = 3;
 }
 
@@ -386,16 +458,17 @@ function dawn(state) {
   state.messageTimer = 3;
 }
 
-function hurtPlayer(state, amount) {
+function hurtPlayer(state, heartsAmount) {
   const p = state.player;
   if (p.invulnerable > 0 || state.over) return;
-  state.hearts -= amount;
+  state.hp -= heartsAmount * HP_PER_HEART;
   p.invulnerable = PLAYER.invulnerable;
   p.hurtFlash = 0.35;
+  state.shake = 9;
   state.events.push(EVENT_HURT);
   burst(state, p.x, p.y - 12, '#e53935', 12);
-  if (state.hearts <= 0) {
-    state.hearts = 0;
+  if (state.hp <= 0) {
+    state.hp = 0;
     state.over = true;
     state.events.push(EVENT_OVER);
   }
@@ -495,44 +568,124 @@ export function updateWorld(state, input, dt) {
   } else {
     state.starveTimer = 0;
   }
-  if (resting && state.hearts < HEARTS_MAX) {
+  if (resting && state.hp < HP_MAX) {
     state.healTimer += dt;
     if (state.healTimer >= 1 / CAMPFIRE_HEAL) {
       state.healTimer = 0;
-      state.hearts = Math.min(HEARTS_MAX, state.hearts + 1);
-      addFloat(state, p.x, p.y - 34, '+1 heart', '#ef9a9a');
+      state.hp = Math.min(HP_MAX, state.hp + HP_PER_HEART);
+      addFloat(state, p.x, p.y - 34, `+${HP_PER_HEART} HP`, '#ef9a9a');
     }
   } else {
     state.healTimer = 0;
   }
 
-  // --- wolves: chase by day they do not exist; at night they hunt ---
+  // --- status: Cold drains HP at night far from fire; Well-fed regens it ---
+  state.cold = state.isNight && !nearLitCampfire(state, p.x, p.y, 150) && state.inv.torch <= 0;
+  state.wellFed = state.hunger > WELLFED_THRESHOLD;
+  if (state.cold) state.hp -= COLD_DRAIN * dt;
+  if (state.wellFed) state.hp = Math.min(HP_MAX, state.hp + WELLFED_REGEN * dt);
+  if (state.hp <= 0 && !state.over) {
+    state.hp = 0;
+    state.over = true;
+    state.events.push(EVENT_OVER);
+  }
+
+  // --- wolves and bears: at night they hunt, each in its own way ---
   for (const wolf of state.wolves) {
     if (wolf.hp <= 0) continue;
     wolf.phase += dt * 8;
     if (wolf.flash > 0) wolf.flash -= dt;
     if (wolf.attackTimer > 0) wolf.attackTimer -= dt;
+    const isBear = wolf.kind === 'bear';
     const d = dist(wolf.x, wolf.y, p.x, p.y);
     const fire = nearestLitCampfire(state, wolf.x, wolf.y);
     const inGlow = fire !== null && fire.dist < WOLF.glowRadius;
-    let wSpeed = (WOLF.speedBase + WOLF.speedPerNight * (state.day - 1)) * (inGlow ? WOLF.glowSlow : 1);
+    const baseSpeed = isBear ? BEAR.speed : (WOLF.speedBase + WOLF.speedPerNight * (state.day - 1));
+    const attackRange = isBear ? BEAR.attackRange : WOLF.attackRange;
+    const attackDamage = isBear ? BEAR.attackDamage : WOLF.attackDamage;
+    const attackCooldown = isBear ? BEAR.attackCooldown : WOLF.attackCooldown;
+    let wSpeed = baseSpeed * (inGlow && !isBear ? WOLF.glowSlow : 1);
     // A lit campfire is a wall of light: wolves stop at its edge — except
-    // the bold wolf, which pushes straight through to the player.
-    if (!wolf.bold && fire !== null && fire.dist < WOLF.campfireFear && d > 90) wSpeed = 0;
-    // A held torch keeps them at arm's length.
-    if (state.inv.torch > 0 && d < 64) wSpeed *= 0.4;
-    if (d > 4) {
-      wolf.x += ((p.x - wolf.x) / d) * wSpeed * dt;
-      wolf.y += ((p.y - wolf.y) / d) * wSpeed * dt;
+    // the bold wolf and the bear, which push straight through to the player.
+    if (!wolf.bold && !isBear && fire !== null && fire.dist < WOLF.campfireFear && d > 90) wSpeed = 0;
+    // A held torch keeps them at arm's length — aggressive wolves push
+    // through it, scouts and leaders hold off, bears only slow down.
+    if (state.inv.torch > 0) {
+      if (isBear) wSpeed *= 0.7;
+      else if (wolf.type !== 'aggressive' && d < 95) wSpeed = 0;
+      else if (d < 64) wSpeed *= 0.4;
     }
+    // Steering per state-machine role:
+    // - Scout: orbits the player at ~150 px and never closes in.
+    // - Aggressive: runs straight in; pressed against a wall it slides
+    //   along it looking for a gap before it starts chewing through.
+    // - Pack Leader: like Aggressive, but slower and tougher.
+    // - Bear: straight in, smashing whatever is in the way.
+    let mx = 0;
+    let my = 0;
+    if (d > 4) {
+      mx = (p.x - wolf.x) / d;
+      my = (p.y - wolf.y) / d;
+    }
+    if (wolf.type === 'scout' && !isBear) {
+      const inward = d > 155 ? 0.45 : d < 135 ? -0.45 : 0;
+      const tx = -my;
+      const ty = mx;
+      mx = mx * inward + tx * 0.95;
+      my = my * inward + ty * 0.95;
+      const ml = Math.hypot(mx, my) || 1;
+      mx /= ml;
+      my /= ml;
+      wSpeed *= 0.85;
+    } else if (wolf.type === 'leader') {
+      wSpeed *= 0.85;
+      // The Pack Leader howls in 2 reinforcements once it is half dead.
+      if (!wolf.summoned && wolf.hp < wolf.maxHp * 0.5) {
+        wolf.summoned = true;
+        for (let i = 0; i < 2; i += 1) {
+          const pos = spawnEdge(state.rng);
+          state.wolves.push({
+            kind: 'wolf', type: 'aggressive', x: pos.x, y: pos.y,
+            hp: WOLF.hp, maxHp: WOLF.hp, flash: 0, kx: 0, ky: 0,
+            attackTimer: 0, phase: state.rng() * Math.PI * 2, howled: true,
+            lungeT: 0, lunging: 0, fleeT: 0, slideT: 0, summoned: false, bold: false,
+          });
+        }
+        addFloat(state, wolf.x, wolf.y - 40, 'The Pack Leader howls — reinforcements!', '#ff8a80');
+        state.events.push(EVENT_HOWL);
+      }
+    }
+    // Remember whether a wall is in the way before moving, for the slide.
+    let wallNear = null;
+    for (const wall of state.walls) {
+      if (wall.hp <= 0) continue;
+      if (dist(wolf.x, wolf.y, wall.x, wall.y) < (isBear ? 42 : 34)) { wallNear = wall; break; }
+    }
+    if (wallNear && wolf.type === 'aggressive' && wolf.slideT < 2.5) {
+      // Slide along the wall instead of chewing: look for a gap first.
+      wolf.slideT += dt;
+      const wx = wolf.x - wallNear.x;
+      const wy = wolf.y - wallNear.y;
+      const wl = Math.hypot(wx, wy) || 1;
+      const sx = -wy / wl;
+      const sy = wx / wl;
+      mx = mx * 0.25 + sx * 0.9;
+      my = my * 0.25 + sy * 0.9;
+      const ml = Math.hypot(mx, my) || 1;
+      mx /= ml;
+      my /= ml;
+    }
+    wolf.x += mx * wSpeed * dt;
+    wolf.y += my * wSpeed * dt;
     // Walls block wolves; a wolf chews through a wall it is pressed against.
+    // A bear smashes through much faster.
     for (const wall of state.walls) {
       if (wall.hp <= 0) continue;
       const wd = dist(wolf.x, wolf.y, wall.x, wall.y);
-      if (wd < 34) {
+      if (wd < (isBear ? 42 : 34)) {
         wolf.x += ((wolf.x - wall.x) / (wd || 1)) * 40 * dt;
         wolf.y += ((wolf.y - wall.y) / (wd || 1)) * 40 * dt;
-        wall.hp -= dt * 0.6;
+        wall.hp -= dt * (isBear ? 1.5 : wolf.slideT >= 2.5 ? 0.6 : 0.15);
         if (wall.hp <= 0) burst(state, wall.x, wall.y, '#8d6e63', 10);
       }
     }
@@ -542,9 +695,9 @@ export function updateWorld(state, input, dt) {
     wolf.ky *= 0.86;
     wolf.x = Math.max(20, Math.min(FIELD.width - 20, wolf.x));
     wolf.y = Math.max(110, Math.min(FIELD.height - 20, wolf.y));
-    if (d < WOLF.attackRange && wolf.attackTimer <= 0) {
-      wolf.attackTimer = WOLF.attackCooldown;
-      hurtPlayer(state, WOLF.attackDamage);
+    if (d < attackRange && wolf.attackTimer <= 0 && wolf.type !== 'scout') {
+      wolf.attackTimer = attackCooldown;
+      hurtPlayer(state, attackDamage);
     }
   }
   state.wolves = state.wolves.filter((w) => w.hp > 0);
@@ -552,6 +705,33 @@ export function updateWorld(state, input, dt) {
 
   // --- campfire flames flicker; particles and floating text age out ---
   for (const fire of state.campfires) fire.flame += dt;
+  // Ambient life: embers rise off every lit campfire, leaves drift down by day.
+  state.emberTimer -= dt;
+  if (state.emberTimer <= 0) {
+    state.emberTimer = 0.14;
+    for (const fire of state.campfires) {
+      if (!fire.lit) continue;
+      state.particles.push({
+        x: fire.x + (state.rng() - 0.5) * 16, y: fire.y - 6,
+        vx: (state.rng() - 0.5) * 12, vy: -34 - state.rng() * 26,
+        life: 0.7 + state.rng() * 0.5, maxLife: 1.2,
+        color: state.rng() < 0.5 ? '#ffca28' : '#ff7043', size: 1.5 + state.rng() * 1.5,
+      });
+    }
+  }
+  if (!state.isNight) {
+    state.leafTimer -= dt;
+    if (state.leafTimer <= 0) {
+      state.leafTimer = 0.45;
+      state.particles.push({
+        x: 60 + state.rng() * (FIELD.width - 120), y: 80,
+        vx: (state.rng() - 0.5) * 14, vy: 12 + state.rng() * 10,
+        life: 3.5 + state.rng() * 2, maxLife: 5.5,
+        color: ['#c9a227', '#8a9a5b', '#7cb342'][Math.floor(state.rng() * 3)],
+        size: 2 + state.rng() * 1.5,
+      });
+    }
+  }
   for (const pt of state.particles) {
     pt.x += pt.vx * dt;
     pt.y += pt.vy * dt;
@@ -564,5 +744,13 @@ export function updateWorld(state, input, dt) {
     f.life -= dt;
   }
   state.floats = state.floats.filter((f) => f.life > 0);
+  // --- smooth day/night transition (about 3 s) and screen-shake decay ---
+  const targetAlpha = state.isNight ? 1 : 0;
+  const step = dt / 3;
+  state.nightAlpha = targetAlpha > state.nightAlpha
+    ? Math.min(targetAlpha, state.nightAlpha + step)
+    : Math.max(targetAlpha, state.nightAlpha - step);
+  state.shake = Math.max(0, state.shake - dt * 28);
+
   if (state.messageTimer > 0) state.messageTimer -= dt;
 }
