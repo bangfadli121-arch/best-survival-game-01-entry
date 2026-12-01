@@ -5,7 +5,7 @@
 
 import { DAY_SECONDS, NIGHT_SECONDS, STEP } from './config.js';
 import { createWorld, updateWorld } from './world.js';
-import { SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
+import { SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN, spritesReady } from './render.js';
 
 /** Step a world forward without input for `seconds`, in fixed steps. */
 function fastForward(state, seconds) {
@@ -119,11 +119,15 @@ export function stageShot(name, rng, render) {
     fastForward(state, 10);
   }
 
-  render(state, screen);
-  render(state, screen);
-  window.__shotReady = true;
-  window.__shotState = state;
-  window.__shotScreen = screen;
+  // Paint only after the sprites have arrived, otherwise the shot catches
+  // the code-drawn fallback.
+  spritesReady().then(() => {
+    render(state, screen);
+    render(state, screen);
+    window.__shotReady = true;
+    window.__shotState = state;
+    window.__shotScreen = screen;
+  });
   return { state, screen };
 }
 
