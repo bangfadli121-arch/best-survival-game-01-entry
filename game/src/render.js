@@ -225,6 +225,33 @@ function drawGround(ctx, state, time) {
     ctx.ellipse(grove.x, grove.y, grove.rx, grove.ry, 0, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Three biomes, readable at a glance: the Forest grove above, the Rocky
+  // Area (grey, stony ground, south-east) and the Berry Field (pale
+  // yellow-green ground thick with bushes, south-west).
+  if (state.biomes) {
+    const { rocky, berryField } = state.biomes;
+    ctx.fillStyle = 'rgba(120,118,110,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(rocky.x, rocky.y, rocky.rx, rocky.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(90,88,82,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(rocky.x - 30, rocky.y + 18, 60, 30, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 14; i += 1) {
+      const px = rocky.x + (hash(i * 3.3 + 21) - 0.5) * rocky.rx * 1.7;
+      const py = rocky.y + (hash(i * 7.9 + 33) - 0.5) * rocky.ry * 1.6;
+      circle(ctx, px, py, 2 + hash(i * 5.1) * 3, hash(i) < 0.5 ? 'rgba(90,88,82,0.6)' : 'rgba(160,158,150,0.55)');
+    }
+    ctx.fillStyle = 'rgba(190,200,90,0.30)';
+    ctx.beginPath();
+    ctx.ellipse(berryField.x, berryField.y, berryField.rx, berryField.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(220,225,120,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(berryField.x + 40, berryField.y - 14, 70, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Warm sun pool in the middle of the clearing.
   const sun = ctx.createRadialGradient(640, 320, 40, 640, 320, 520);
   sun.addColorStop(0, 'rgba(255,244,180,0.10)');
@@ -623,7 +650,74 @@ function drawFiberTuft(ctx, tuft, time) {
   }
 }
 
+/** The camp around a lit fire: a little A-frame tent and a log pile, so a
+ * built campfire reads as a camp, not a lone flame. Pure decoration. */
+function drawCampProps(ctx, fire) {
+  const tx = fire.x - 78;
+  const ty = fire.y + 22;
+  // Tent: canvas A-frame, two poles, dark doorway.
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(tx, ty + 2, 30, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#5d4037';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(tx - 26, ty);
+  ctx.lineTo(tx - 4, ty - 34);
+  ctx.moveTo(tx + 26, ty);
+  ctx.lineTo(tx + 4, ty - 34);
+  ctx.stroke();
+  const tg = ctx.createLinearGradient(tx, ty - 34, tx, ty);
+  tg.addColorStop(0, '#d7a86a');
+  tg.addColorStop(1, '#a67c44');
+  ctx.fillStyle = tg;
+  ctx.beginPath();
+  ctx.moveTo(tx - 28, ty);
+  ctx.lineTo(tx, ty - 36);
+  ctx.lineTo(tx + 28, ty);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(tx - 8, ty);
+  ctx.lineTo(tx, ty - 16);
+  ctx.lineTo(tx + 8, ty);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,235,190,0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(tx - 14, ty - 18);
+  ctx.lineTo(tx, ty - 36);
+  ctx.lineTo(tx + 14, ty - 18);
+  ctx.stroke();
+  // Log pile: three stacked cut logs.
+  const lx = fire.x + 56;
+  const ly = fire.y + 16;
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(lx, ly + 4, 20, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (const [dx, dy] of [[-8, 0], [8, 0], [0, -7]]) {
+    ctx.fillStyle = '#6d4c41';
+    panel(ctx, lx + dx - 11, ly + dy - 4, 22, 8, 4);
+    ctx.fill();
+    ctx.fillStyle = '#d7ccc8';
+    ctx.beginPath();
+    ctx.arc(lx + dx + 10, ly + dy, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#6d4c41';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(lx + dx + 10, ly + dy, 1.6, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
 function drawCampfire(ctx, fire) {
+  drawCampProps(ctx, fire);
   const flick = Math.sin(fire.flame * 9) * 3 + Math.sin(fire.flame * 23) * 1.5;
   // Scorched earth under the fire.
   ctx.fillStyle = 'rgba(20,12,6,0.4)';
@@ -748,14 +842,40 @@ function drawTrap(ctx, trap) {
   }
 }
 
+/** The boss's nameplate: "PACK LEADER" in gold over a wide HP bar, drawn in
+ * screen space so it stays readable whatever the sprite scale is. */
+function drawBossLabel(ctx, wolf) {
+  const w = 120;
+  const x = wolf.x - w / 2;
+  const y = wolf.y - 122;
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 13px ' + FONT;
+  ctx.fillStyle = '#ffd54f';
+  ctx.fillText('PACK LEADER', wolf.x, y + 10);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  panel(ctx, x, y + 16, w, 9, 4);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,213,79,0.8)';
+  ctx.lineWidth = 1;
+  panel(ctx, x, y + 16, w, 9, 4);
+  ctx.stroke();
+  const frac = Math.max(0, wolf.hp / wolf.maxHp);
+  ctx.fillStyle = frac > 0.5 ? '#ff7043' : '#e53935';
+  if (frac > 0.01) {
+    panel(ctx, x + 1, y + 17, (w - 2) * frac, 7, 3);
+    ctx.fill();
+  }
+}
+
 function drawWolf(ctx, wolf, time, playerX) {
   const bob = Math.sin(wolf.phase) * 2;
   const flash = wolf.flash > 0;
   // Wolves hunt the player: face them.
   const dir = playerX !== undefined && playerX < wolf.x ? -1 : 1;
   const isBear = wolf.kind === 'bear';
-  const sizeScale = isBear ? 1.7 : wolf.type === 'leader' ? 1.25 : wolf.type === 'scout' ? 0.9 : 1;
-  const typeColor = isBear ? '#ff8a65' : wolf.type === 'scout' ? '#4dd0e1' : wolf.type === 'leader' ? '#ffd54f' : '#ff5252';
+  const isBoss = wolf.kind === 'boss';
+  const sizeScale = isBoss ? 2.1 : isBear ? 1.7 : wolf.type === 'leader' ? 1.25 : wolf.type === 'scout' ? 0.9 : 1;
+  const typeColor = isBoss ? '#ff3d00' : isBear ? '#ff8a65' : wolf.type === 'scout' ? '#4dd0e1' : wolf.type === 'leader' ? '#ffd54f' : '#ff5252';
   ctx.save();
   ctx.translate(wolf.x, wolf.y + bob * 0.4);
   ctx.scale(sizeScale, sizeScale);
@@ -787,12 +907,13 @@ function drawWolf(ctx, wolf, time, playerX) {
       ctx.globalAlpha = 1;
     }
     ctx.restore();
+    if (isBoss) drawBossLabel(ctx, wolf);
     return;
   }
   ctx.scale(dir, 1);
   groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.3);
-  const body = flash ? '#eceff1' : isBear ? '#6d4c41' : wolf.type === 'leader' ? '#455a64' : '#5d6b7a';
-  const dark = flash ? '#eceff1' : isBear ? '#4e342e' : wolf.type === 'leader' ? '#263238' : '#37474f';
+  const body = flash ? '#eceff1' : isBoss ? '#3d2b2b' : isBear ? '#6d4c41' : wolf.type === 'leader' ? '#455a64' : '#5d6b7a';
+  const dark = flash ? '#eceff1' : isBoss ? '#241414' : isBear ? '#4e342e' : wolf.type === 'leader' ? '#263238' : '#37474f';
   // Bushy tail.
   ctx.fillStyle = dark;
   ctx.beginPath();
@@ -869,6 +990,7 @@ function drawWolf(ctx, wolf, time, playerX) {
     circle(ctx, ex + 0.8, -16.8, 0.9, '#ffffff');
   }
   ctx.restore();
+  if (isBoss) drawBossLabel(ctx, wolf);
 }
 
 /** The equipped weapon in the player's hand: axe, wooden sword or stone
@@ -883,7 +1005,25 @@ function drawWeapon(ctx, player, y) {
   const hy = y - 4;
   const tipX = hx + Math.cos(armAngle) * (weapon === WEAPONS.spear ? 46 : weapon === WEAPONS.sword ? 34 : 18);
   const tipY = hy + Math.sin(armAngle) * (weapon === WEAPONS.spear ? 46 : weapon === WEAPONS.sword ? 34 : 18);
-  if (player.weapon === 'sword') {
+  if (player.weapon === 'bow') {
+    // Bow: a curved arc with a taut string, held out toward the aim. The
+    // string pulls back while the shot is loosed.
+    const bx = hx + Math.cos(armAngle) * 10;
+    const by = hy + Math.sin(armAngle) * 10;
+    const pull = player.swingActive ? 14 : 6;
+    ctx.strokeStyle = '#8d6e63';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(bx, by, 20, armAngle - 1.2, armAngle + 1.2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,248,231,0.85)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(bx + Math.cos(armAngle - 1.2) * 20, by + Math.sin(armAngle - 1.2) * 20);
+    ctx.lineTo(bx + Math.cos(armAngle) * pull, by + Math.sin(armAngle) * pull);
+    ctx.lineTo(bx + Math.cos(armAngle + 1.2) * 20, by + Math.sin(armAngle + 1.2) * 20);
+    ctx.stroke();
+  } else if (player.weapon === 'sword') {
     // Wooden sword: brown grip, gold guard, pale steel blade.
     ctx.strokeStyle = '#8d6e63';
     ctx.lineWidth = 4;
@@ -1070,8 +1210,8 @@ function drawPlayer(ctx, player, time, hasTorch) {
     circle(ctx, tx, ty - 4, 1.8, '#ffeb3b');
   }
   ctx.restore();
-  // Swing arc swoosh, fading as the swing finishes.
-  if (player.swingActive) {
+  // Swing arc swoosh, fading as the swing finishes (not for the bow).
+  if (player.swingActive && player.weapon !== 'bow') {
     const weapon = WEAPONS[player.weapon] || WEAPONS.axe;
     const progress = 1 - player.swingTimer / weapon.cooldown;
     ctx.save();
@@ -1304,6 +1444,7 @@ function drawHUD(ctx, state, screen) {
   // Zone C — named objective (one line) + pack (stacked icon-over-count chips).
   const aliveWolves = state.wolves.filter((w) => w.hp > 0 && w.kind === 'wolf').length;
   const aliveBears = state.wolves.filter((w) => w.hp > 0 && w.kind === 'bear').length;
+  const bossAlive = state.wolves.some((w) => w.hp > 0 && w.kind === 'boss');
   ctx.fillStyle = GOLD_DIM;
   ctx.font = 'bold 9px ' + FONT;
   ctx.textAlign = 'left';
@@ -1313,7 +1454,9 @@ function drawHUD(ctx, state, screen) {
   const objective = state.won
     ? 'You survived all 5 nights!'
     : state.isNight
-      ? `Survive the night — ${aliveWolves} wolves${aliveBears > 0 ? ` + ${aliveBears} bear${aliveBears > 1 ? 's' : ''}` : ''} out`
+      ? bossAlive
+        ? 'Slay THE ALPHA — the Pack Leader!'
+        : `Survive the night — ${aliveWolves} wolves${aliveBears > 0 ? ` + ${aliveBears} bear${aliveBears > 1 ? 's' : ''}` : ''} out`
       : `Gather by day — survive ${NIGHTS_TO_WIN} nights`;
   ctx.fillText(objective, 832, barCY + 4);
   const chips = [
@@ -1383,6 +1526,16 @@ function drawHUD(ctx, state, screen) {
     ctx.ellipse(mx(state.pond.x), my(state.pond.y), (state.pond.rx / FIELD.width) * mapW, (state.pond.ry / FIELD.height) * mapH, 0, 0, Math.PI * 2);
     ctx.fill();
   }
+  if (state.biomes) {
+    ctx.fillStyle = 'rgba(150,148,140,0.8)';
+    ctx.beginPath();
+    ctx.ellipse(mx(state.biomes.rocky.x), my(state.biomes.rocky.y), (state.biomes.rocky.rx / FIELD.width) * mapW, (state.biomes.rocky.ry / FIELD.height) * mapH, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(190,200,90,0.7)';
+    ctx.beginPath();
+    ctx.ellipse(mx(state.biomes.berryField.x), my(state.biomes.berryField.y), (state.biomes.berryField.rx / FIELD.width) * mapW, (state.biomes.berryField.ry / FIELD.height) * mapH, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   for (const wall of state.walls) {
     ctx.fillStyle = '#a1887f';
     ctx.fillRect(mx(wall.x) - 1, my(wall.y) - 1, 2, 2);
@@ -1396,10 +1549,17 @@ function drawHUD(ctx, state, screen) {
   }
   for (const w of state.wolves) {
     if (w.hp <= 0) continue;
-    ctx.fillStyle = w.kind === 'bear' ? '#ff7043' : '#ef5350';
+    ctx.fillStyle = w.kind === 'boss' ? '#ff3d00' : w.kind === 'bear' ? '#ff7043' : '#ef5350';
     ctx.beginPath();
-    ctx.arc(mx(w.x), my(w.y), w.kind === 'bear' ? 4 : 2.5, 0, Math.PI * 2);
+    ctx.arc(mx(w.x), my(w.y), w.kind === 'boss' ? 5 : w.kind === 'bear' ? 4 : 2.5, 0, Math.PI * 2);
     ctx.fill();
+    if (w.kind === 'boss') {
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(mx(w.x), my(w.y), 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
@@ -1457,6 +1617,34 @@ function drawHUD(ctx, state, screen) {
     ctx.font = '9px ' + FONT;
     ctx.textAlign = 'left';
     ctx.fillText(String(i + 1), sx + 4, barY + 15);
+  }
+
+  // --- boss bar: THE ALPHA's health, bottom centre above the hotbar ---
+  const boss = state.wolves.find((w) => w.kind === 'boss' && w.hp > 0);
+  if (boss) {
+    const bw = 420;
+    const bx = (FIELD.width - bw) / 2;
+    const by = FIELD.height - 98;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 12px ' + FONT;
+    ctx.fillStyle = '#ffd54f';
+    ctx.fillText('— PACK LEADER —', FIELD.width / 2, by + 10);
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    panel(ctx, bx, by + 16, bw, 12, 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,213,79,0.8)';
+    ctx.lineWidth = 1.5;
+    panel(ctx, bx, by + 16, bw, 12, 6);
+    ctx.stroke();
+    const bfrac = Math.max(0, boss.hp / boss.maxHp);
+    ctx.fillStyle = bfrac > 0.5 ? '#ff7043' : '#e53935';
+    if (bfrac > 0.01) {
+      panel(ctx, bx + 2, by + 18, (bw - 4) * bfrac, 8, 4);
+      ctx.fill();
+    }
+    ctx.font = 'bold 10px ' + FONT;
+    ctx.fillStyle = '#fff8e7';
+    ctx.fillText(`${boss.hp} / ${boss.maxHp}`, FIELD.width / 2, by + 25);
   }
 
   // --- transient message line (hidden while the dusk countdown is up) ---
@@ -1627,13 +1815,27 @@ function drawEndScreen(ctx, state, won) {
   }
   ctx.fillStyle = og;
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+  if (won) {
+    // Dawn sun rising over the win screen.
+    const sg = ctx.createRadialGradient(FIELD.width / 2, 150, 6, FIELD.width / 2, 150, 130);
+    sg.addColorStop(0, 'rgba(255,220,120,0.55)');
+    sg.addColorStop(1, 'rgba(255,220,120,0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(FIELD.width / 2, 150, 130, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffeb3b';
+    ctx.beginPath();
+    ctx.arc(FIELD.width / 2, 150, 30, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.textAlign = 'center';
   ctx.save();
   ctx.shadowColor = won ? 'rgba(120,255,140,0.8)' : 'rgba(255,80,80,0.8)';
   ctx.shadowBlur = 26;
   ctx.fillStyle = won ? '#a5d6a7' : '#ef9a9a';
   ctx.font = 'bold 52px ' + FONT;
-  ctx.fillText(won ? 'YOU SURVIVED!' : 'THE FOREST CLAIMS YOU', FIELD.width / 2, 240);
+  ctx.fillText(won ? 'YOU SURVIVED!' : 'THE LIGHT WENT OUT', FIELD.width / 2, 240);
   ctx.restore();
   hairlineH(ctx, FIELD.width / 2 - 90, FIELD.width / 2 + 90, 266, won ? 'rgba(165,214,167,0.6)' : 'rgba(239,154,154,0.6)');
   ctx.fillStyle = PALETTE.text;
@@ -1658,6 +1860,14 @@ function drawEndScreen(ctx, state, won) {
     `Gathered ${state.gathered} resources  •  Crafted ${state.crafted} things  •  Wolves slain ${state.wolvesSlain}`,
     FIELD.width / 2, 392,
   );
+  const bossLine = won
+    ? (state.bossSlain ? 'The Pack Leader has fallen.' : 'You outlasted the Alpha’s hunt.')
+    : (state.bossSlain ? 'The Pack Leader fell before you did.' : '');
+  if (bossLine) {
+    ctx.font = 'bold 15px ' + FONT;
+    ctx.fillStyle = '#ffd54f';
+    ctx.fillText(bossLine, FIELD.width / 2, 414);
+  }
   const blink = 0.7 + 0.3 * Math.sin(state.time * 3);
   ctx.save();
   ctx.globalAlpha = blink;
@@ -1773,6 +1983,28 @@ export function createRenderer(canvas) {
         ctx.globalAlpha = Math.min(1, f.life);
         ctx.fillStyle = f.color;
         ctx.fillText(f.text, f.x, f.y);
+      }
+      // Arrows in flight, after the night overlay so they stay visible.
+      for (const arrow of state.arrows) {
+        const ang = Math.atan2(arrow.vy, arrow.vx);
+        ctx.save();
+        ctx.translate(arrow.x, arrow.y);
+        ctx.rotate(ang);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#8d6e63';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-10, 0);
+        ctx.lineTo(6, 0);
+        ctx.stroke();
+        ctx.fillStyle = '#eceff1';
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(4, -3);
+        ctx.lineTo(4, 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       }
       ctx.globalAlpha = 1;
       ctx.restore();
