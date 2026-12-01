@@ -147,6 +147,11 @@ export function createWorld(rng) {
     else if (inZone(x, y, berryField)) kind = r < 0.4 ? 'flower' : r < 0.7 ? 'grass' : r < 0.85 ? 'pebble' : 'twig';
     else if (inZone(x, y, grove)) kind = r < 0.6 ? 'grass' : r < 0.75 ? 'mushroom' : r < 0.9 ? 'twig' : 'flower';
     else kind = r < 0.55 ? 'grass' : r < 0.7 ? 'flower' : r < 0.85 ? 'pebble' : r < 0.93 ? 'twig' : 'mushroom';
+    // v4.5 rare kinds (decoration only): a few golden flowers and a few
+    // glow-capped mushrooms that shine at night. Same 240 items, same
+    // counts everywhere else — only the kind label changes.
+    if (kind === 'flower' && rng() < 0.12) kind = 'goldflower';
+    else if (kind === 'mushroom' && rng() < 0.4) kind = 'glowshroom';
     groundDecor.push({ x, y, kind, v: rng() });
   }
   // Two big landmarks as visual anchors (static, no collision, no gameplay):
