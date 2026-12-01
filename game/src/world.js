@@ -325,6 +325,7 @@ export function createWorld(rng) {
     campfires: [],
     walls: [],
     traps: [],
+    chests: [],
     wolves: [],
     arrows: [],
     particles: [],
@@ -332,6 +333,8 @@ export function createWorld(rng) {
     events: [],
     buildOpen: false,
     buildSelected: 0,
+    inventoryOpen: false,
+    chestOpen: -1,
     nightSpawned: 0,
     wolvesSlain: 0,
     bossSlain: false,
@@ -432,6 +435,17 @@ export function craftRecipe(state, recipeId) {
       armed: true,
     });
     addFloat(state, p.x, p.y - 30, 'Spike trap set!', '#d7ccc8');
+  } else if (recipe.id === 'chest') {
+    // Storage chest: a wooden box in front of the player, solid like a
+    // campfire, opened with F when standing close to it.
+    const cx = p.x + p.facing * 46;
+    const cy = p.y + p.faceY * 46 + 18;
+    state.chests.push({
+      x: Math.max(50, Math.min(FIELD.width - 50, cx)),
+      y: Math.max(110, Math.min(FIELD.height - 40, cy)),
+      items: { wood: 0, stone: 0, berries: 0, fiber: 0, torch: 0, meal: 0 },
+    });
+    addFloat(state, p.x, p.y - 30, 'Storage Chest placed! (F to open)', '#ffd54f');
   } else if (recipe.id === 'torch') {
     state.inv.torch += 1;
     addFloat(state, p.x, p.y - 30, '+1 Torch', '#ffe082');
@@ -447,6 +461,51 @@ export function craftRecipe(state, recipeId) {
   state.events.push(EVENT_CRAFT);
   burst(state, p.x, p.y - 10, '#ffeb3b', 10);
   return true;
+}
+
+/** Items that fit in a storage chest (resources only — weapons stay on you). */
+export const STORABLE = ['wood', 'stone', 'berries', 'fiber', 'torch', 'meal'];
+
+/** The open chest's index, or -1 when no chest is open. */
+export function openChestIndex(state) {
+  if (state.chestOpen < 0 || state.chestOpen >= state.chests.length) return -1;
+  return state.chestOpen;
+}
+
+/** Move one unit of a resource from the pack into the open chest. */
+export function depositItem(state, itemId) {
+  const i = openChestIndex(state);
+  if (i < 0 || !STORABLE.includes(itemId)) return false;
+  if ((state.inv[itemId] || 0) <= 0) return false;
+  state.inv[itemId] -= 1;
+  const chest = state.chests[i];
+  chest.items[itemId] = (chest.items[itemId] || 0) + 1;
+  return true;
+}
+
+/** Move one unit of a resource from the open chest back into the pack. */
+export function withdrawItem(state, itemId) {
+  const i = openChestIndex(state);
+  if (i < 0 || !STORABLE.includes(itemId)) return false;
+  const chest = state.chests[i];
+  if ((chest.items[itemId] || 0) <= 0) return false;
+  chest.items[itemId] -= 1;
+  state.inv[itemId] = (state.inv[itemId] || 0) + 1;
+  return true;
+}
+
+/** Index of the nearest chest within 80 px of the player, or -1. */
+export function nearestChest(state) {
+  let best = -1;
+  let bestD = 80;
+  for (let i = 0; i < state.chests.length; i += 1) {
+    const d = dist(state.player.x, state.player.y, state.chests[i].x, state.chests[i].y);
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
 }
 
 /** Cycle to the next owned weapon (axe is always owned). */
@@ -780,6 +839,7 @@ export function updateWorld(state, input, dt) {
     ...state.rocks.filter((r) => r.hits > 0).map((r) => ({ x: r.x, y: r.y, r: r.size * 0.8 })),
     ...state.walls.map((w) => ({ x: w.x, y: w.y, r: 24 })),
     ...state.campfires.map((f) => ({ x: f.x, y: f.y, r: 22 })),
+    ...state.chests.map((c) => ({ x: c.x, y: c.y, r: 24 })),
   ];
   let blocked = false;
   for (const s of solid) {
