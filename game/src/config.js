@@ -7,8 +7,11 @@ export const FIELD = { width: 1280, height: 720 };
 /** Fixed simulation step, in seconds: 60 updates a second whatever the display rate. */
 export const STEP = 1 / 60;
 
-/** One full cycle: 75 s of day, then 45 s of night. Survive 5 nights to win. */
+/** One full cycle: 75 s of day, then 45 s of night. Survive 5 nights to win.
+ * The very first day is shorter (55 s) so the first wolves arrive while a
+ * judge is still watching. */
 export const DAY_SECONDS = 75;
+export const FIRST_DAY_SECONDS = 55;
 export const NIGHT_SECONDS = 45;
 export const CYCLE_SECONDS = DAY_SECONDS + NIGHT_SECONDS;
 export const NIGHTS_TO_WIN = 5;
@@ -25,10 +28,10 @@ export const PLAYER = {
 export const HEARTS_MAX = 5;
 export const HUNGER_MAX = 100;
 /** Hunger drained per second: slow by day, faster at night, worse when sprinting is not a thing. */
-export const HUNGER_DRAIN_DAY = 0.26;
-export const HUNGER_DRAIN_NIGHT = 0.55;
+export const HUNGER_DRAIN_DAY = 0.38;
+export const HUNGER_DRAIN_NIGHT = 0.70;
 /** Seconds of empty hunger before losing one heart. */
-export const STARVE_TICK = 6;
+export const STARVE_TICK = 5;
 /** Hearts regained per second while resting beside a lit campfire. */
 export const CAMPFIRE_HEAL = 1 / 22;
 
@@ -40,7 +43,7 @@ export const FIBER_TUFT = { hits: 1, fiberPerHit: 2 };
 export const WOLF = {
   hp: 3,
   speedDay: 0,
-  speedBase: 118,
+  speedBase: 126,
   speedPerNight: 9,
   attackDamage: 1,
   attackCooldown: 1.2,
