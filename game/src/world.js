@@ -2,7 +2,7 @@
 // day/night clock and crafting. Pure simulation; rendering lives in render.js.
 
 import {
-  BUSH, CAMPFIRE_HEAL, CYCLE_SECONDS, DAY_SECONDS, FIBER_TUFT, FIELD, FOOD,
+  BUSH, CAMPFIRE_HEAL, CYCLE_SECONDS, DAY_SECONDS, FIBER_TUFT, FIELD, FIRST_DAY_SECONDS, FOOD,
   HEARTS_MAX, HUNGER_DRAIN_DAY, HUNGER_DRAIN_NIGHT, HUNGER_MAX, NIGHTS_TO_WIN,
   NIGHT_SECONDS, PLAYER, RECIPES, ROCK, STARVE_TICK, TREE, WOLF,
 } from './config.js';
@@ -74,7 +74,8 @@ export function createWorld(rng) {
     day: 1,
     isNight: false,
     timeInPhase: 0,
-    phaseTotal: DAY_SECONDS,
+    phaseTotal: FIRST_DAY_SECONDS,
+    duskWarned: false,
     player: {
       x: SPAWN.x, y: SPAWN.y, vx: 0, vy: 0, facing: 1, faceY: 0,
       walkPhase: 0, moving: false, swingTimer: 0, swingAngle: 0,
@@ -219,6 +220,34 @@ export function eatFood(state) {
   return false;
 }
 
+/** Keyboard swing (Space) auto-aim: the nearest wolf or resource node within
+ * 110 px of the player — close enough that the 72 px swing actually reaches
+ * it — else a point in the player's facing direction. */
+export function nearestSwingTarget(state) {
+  const p = state.player;
+  let best = null;
+  let bestD = 110;
+  for (const wolf of state.wolves) {
+    if (wolf.hp <= 0) continue;
+    const d = dist(p.x, p.y, wolf.x, wolf.y);
+    if (d < bestD) {
+      bestD = d;
+      best = { x: wolf.x, y: wolf.y };
+    }
+  }
+  const nodes = [...state.trees, ...state.rocks, ...state.bushes, ...state.tufts];
+  for (const node of nodes) {
+    if (node.hits <= 0) continue;
+    const d = dist(p.x, p.y, node.x, node.y);
+    if (d < bestD) {
+      bestD = d;
+      best = { x: node.x, y: node.y };
+    }
+  }
+  if (best) return best;
+  return { x: p.x + p.facing * PLAYER.swingRange, y: p.y + p.faceY * PLAYER.swingRange };
+}
+
 /** Swing the axe toward a point: harvest a resource or hit a wolf. */
 export function swingAxe(state, targetX, targetY) {
   const p = state.player;
@@ -310,6 +339,7 @@ export function swingAxe(state, targetX, targetY) {
 function spawnWolves(state) {
   const count = Math.min(1 + state.day, 5);
   state.nightSpawned = count;
+  const first = state.wolves.length;
   for (let i = 0; i < count; i += 1) {
     const side = state.rng();
     let x;
@@ -322,6 +352,11 @@ function spawnWolves(state) {
       x, y, hp: WOLF.hp, flash: 0, kx: 0, ky: 0,
       attackTimer: 0, phase: state.rng() * Math.PI * 2, howled: false,
     });
+  }
+  // From night 2 on, one wolf is bold: it ignores the campfire's edge, so
+  // camping beside the fire is no longer 100% safe.
+  if (state.day >= 2 && state.wolves.length > first) {
+    state.wolves[first].bold = true;
   }
   state.events.push(EVENT_HOWL);
   state.message = `Night ${state.day} — shadow wolves are hunting!`;
@@ -384,6 +419,7 @@ export function updateWorld(state, input, dt) {
       state.isNight = false;
       state.phaseTotal = DAY_SECONDS;
       state.day += 1;
+      state.duskWarned = false;
       // Dawn breaks the hunt: surviving wolves melt back into the forest.
       state.wolves = [];
       if (state.inv.torch > 0) state.inv.torch -= 1;
@@ -394,6 +430,12 @@ export function updateWorld(state, input, dt) {
       }
       dawn(state);
     }
+  }
+  // Dusk warning: 10 s before the first night falls, once per day.
+  if (!state.isNight && !state.duskWarned && state.phaseTotal - state.timeInPhase <= 10) {
+    state.duskWarned = true;
+    state.message = 'Night falls soon — get to your fire!';
+    state.messageTimer = 3;
   }
 
   // --- movement, blocked by arena bounds, trees, rocks, walls and campfires ---
@@ -424,8 +466,11 @@ export function updateWorld(state, input, dt) {
     p.y = ny;
   }
 
-  // --- swing: Space or mouse click, aimed at the mouse ---
-  if (input.swingHeld() || input.mouseClicked()) {
+  // --- swing: Space auto-aims at the nearest wolf/node; mouse click aims at the mouse ---
+  if (input.swingHeld()) {
+    const t = nearestSwingTarget(state);
+    swingAxe(state, t.x, t.y);
+  } else if (input.mouseClicked()) {
     swingAxe(state, input.mouse().x, input.mouse().y);
   }
   if (p.swingTimer > 0) {
@@ -471,8 +516,9 @@ export function updateWorld(state, input, dt) {
     const fire = nearestLitCampfire(state, wolf.x, wolf.y);
     const inGlow = fire !== null && fire.dist < WOLF.glowRadius;
     let wSpeed = (WOLF.speedBase + WOLF.speedPerNight * (state.day - 1)) * (inGlow ? WOLF.glowSlow : 1);
-    // A lit campfire is a wall of light: wolves stop at its edge.
-    if (fire !== null && fire.dist < WOLF.campfireFear && d > 90) wSpeed = 0;
+    // A lit campfire is a wall of light: wolves stop at its edge — except
+    // the bold wolf, which pushes straight through to the player.
+    if (!wolf.bold && fire !== null && fire.dist < WOLF.campfireFear && d > 90) wSpeed = 0;
     // A held torch keeps them at arm's length.
     if (state.inv.torch > 0 && d < 64) wSpeed *= 0.4;
     if (d > 4) {
