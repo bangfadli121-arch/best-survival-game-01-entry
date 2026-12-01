@@ -20,6 +20,38 @@ const GOLD_DIM = 'rgba(255,214,122,0.55)';
 const GLASS = 'rgba(22,17,10,0.78)';
 const INK_SOFT = 'rgba(0,0,0,0.35)';
 
+/** Generated pixel-art sprites (Stardew Valley style). The game falls back
+ * to code drawing for any sprite that has not finished loading, so a missing
+ * file never breaks the frame. In the phone preview the same names are fed
+ * as data: URIs through window.__EMBERWOOD_ASSETS. */
+const SPRITES = {};
+const SPRITE_NAMES = ['player', 'wolf', 'oak', 'pine'];
+const spritePromises = SPRITE_NAMES.map((name) => new Promise((resolve) => {
+  const img = new Image();
+  const override = window.__EMBERWOOD_ASSETS && window.__EMBERWOOD_ASSETS[name];
+  img.onload = resolve;
+  img.onerror = resolve;
+  img.src = override || `./assets/${name}.png`;
+  SPRITES[name] = img;
+}));
+/** Resolves once every sprite has loaded or failed (max 3 s), so staged
+ * screenshots never catch the code-drawn fallback mid-load. */
+export function spritesReady() {
+  return Promise.race([
+    Promise.all(spritePromises),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]);
+}
+function spriteReady(name) {
+  const img = SPRITES[name];
+  return img && img.complete && img.naturalWidth > 0 ? img : null;
+}
+/** Draw a sprite with its feet at (cx, feetY) and the given height. */
+function drawSprite(ctx, img, cx, feetY, h) {
+  const w = h * (img.naturalWidth / img.naturalHeight);
+  ctx.drawImage(img, cx - w / 2, feetY - h, w, h);
+}
+
 /** Deterministic 0..1 hash from a number — stable variation per tree/rock. */
 function hash(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -235,6 +267,25 @@ function drawTree(ctx, tree, time) {
     ctx.quadraticCurveTo(9, -12, 7, -16);
     ctx.stroke();
     circle(ctx, 7, -17, 2.5, '#7cb342');
+    ctx.restore();
+    return;
+  }
+  const sprite = spriteReady(h2 < 0.38 ? 'pine' : 'oak');
+  if (sprite) {
+    ctx.save();
+    ctx.translate(sway, 0);
+    drawSprite(ctx, sprite, 0, 4, 100);
+    ctx.restore();
+    if (tree.hits < tree.maxHits) {
+      // White chop wedges on the trunk so damage still reads.
+      ctx.fillStyle = 'rgba(240,244,220,0.95)';
+      ctx.beginPath();
+      ctx.moveTo(-6, -14); ctx.lineTo(2, -8); ctx.lineTo(-2, -2); ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(2, -20); ctx.lineTo(8, -14); ctx.lineTo(3, -10); ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
     return;
   }
@@ -563,6 +614,24 @@ function drawWolf(ctx, wolf, time, playerX) {
   const dir = playerX !== undefined && playerX < wolf.x ? -1 : 1;
   ctx.save();
   ctx.translate(wolf.x, wolf.y + bob * 0.4);
+  const wolfSprite = spriteReady('wolf');
+  if (wolfSprite) {
+    groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.3);
+    ctx.save();
+    ctx.scale(-dir, 1); // sprite faces left; flip when hunting right
+    drawSprite(ctx, wolfSprite, 0, 10, 42);
+    ctx.restore();
+    if (flash) {
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(0, -4, 22, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    return;
+  }
   ctx.scale(dir, 1);
   groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.3);
   const body = flash ? '#eceff1' : '#5d6b7a';
@@ -653,6 +722,17 @@ function drawPlayer(ctx, player, time, hasTorch) {
   ctx.save();
   if (flash) ctx.globalAlpha = 0.45;
   groundShadow(ctx, player.x, player.y + 12, 16, 5, 0.3);
+  const playerSprite = spriteReady('player');
+  if (playerSprite) {
+    // Pixel-art sprite: mirror the axe side when facing left, lean into a swing.
+    ctx.save();
+    ctx.translate(x, y + 12);
+    if (player.facing < 0) ctx.scale(-1, 1);
+    if (player.swingActive) ctx.rotate((1 - player.swingTimer / 0.34 - 0.5) * 0.25);
+    ctx.translate(-x, -(y + 12));
+    drawSprite(ctx, playerSprite, x, y + 12, 62);
+    ctx.restore();
+  } else {
   const stride = player.moving ? Math.sin(player.walkPhase) * 6 : 0;
   // Boots.
   ctx.fillStyle = '#4e342e';
@@ -757,6 +837,7 @@ function drawPlayer(ctx, player, time, hasTorch) {
   ctx.moveTo(axeX + 2, axeY - 3);
   ctx.lineTo(axeX + 9, axeY - 4);
   ctx.stroke();
+  } // else: code-drawn body (fallback when the sprite has not loaded)
   // Held torch: little flame + glow in the off hand.
   if (hasTorch) {
     const tx = x - player.facing * 13;
@@ -1209,6 +1290,7 @@ function drawEndScreen(ctx, state, won) {
 /** Create a renderer bound to a canvas; scales the 1280x720 field to fit. */
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false; // keep pixel-art sprites crisp
   let viewW = FIELD.width;
   let viewH = FIELD.height;
 
