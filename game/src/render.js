@@ -263,6 +263,27 @@ function drawGround(ctx, state, time) {
     ctx.ellipse(p.x, p.y, p.rx, p.ry, p.rot || 0, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Dirt trails (v4.7): worn paths from the spawn clearing to the obelisk,
+  // the fallen log and the pond — soft overlapping ellipses, same dirt tone
+  // as the spawn clearing, drawn under the nodes.
+  for (const [ax, ay, bx, by] of [[640, 360, 150, 470], [640, 360, 1130, 430], [640, 360, 1060, 195]]) {
+    const len = Math.hypot(bx - ax, by - ay);
+    const steps = Math.ceil(len / 16);
+    const ang = Math.atan2(by - ay, bx - ax);
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const x = ax + (bx - ax) * t;
+      const y = ay + (by - ay) * t;
+      ctx.fillStyle = 'rgba(138,107,69,0.10)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 24, 13, ang, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(138,107,69,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 15, 8, ang, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   // Terrain variety: the pond (north-east) and the dark pine grove
   // (north-west) break the flat green into readable zones.
   if (state.pond) {
@@ -596,10 +617,11 @@ function drawTree(ctx, tree, time) {
     ctx.moveTo(2, -28);
     ctx.lineTo(2.5, -8);
     ctx.stroke();
-    // Root flare.
+    // Root flare (v4.7): kept tight under the trunk — no wide flare
+    // spreading onto the grass (fadli: "masa akar nya di luar").
     ctx.fillStyle = PALETTE.trunkDark;
     ctx.beginPath();
-    ctx.ellipse(0, 3, 9, 3.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 3, 6, 2.5, 0, 0, Math.PI * 2);
     ctx.fill();
     const cy = -48;
     const damaged = tree.hits < tree.maxHits;
