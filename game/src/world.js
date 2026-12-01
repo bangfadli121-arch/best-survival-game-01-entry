@@ -108,6 +108,72 @@ export function createWorld(rng) {
     });
   }
 
+  // --- v4.4 visual decor (seeded, decoration only — no gameplay effect) ---
+  // Ground patches: big soft blotches of light/dark green, dirt and grey so
+  // no stretch of grass reads flat. Tint follows the biome under it.
+  const inZone = (x, y, z) => ((x - z.x) / z.rx) ** 2 + ((y - z.y) / z.ry) ** 2 <= 1;
+  const groundPatches = [];
+  const patchColors = {
+    light: 'rgba(166,214,110,0.20)',
+    dark: 'rgba(24,74,38,0.20)',
+    dirt: 'rgba(170,140,90,0.14)',
+    mid: 'rgba(110,180,90,0.16)',
+    deep: 'rgba(16,52,26,0.18)',
+    grey: 'rgba(130,128,122,0.30)',
+    berry: 'rgba(200,210,100,0.28)',
+  };
+  for (let i = 0; i < 90; i += 1) {
+    const x = rng() * FIELD.width;
+    const y = rng() * FIELD.height;
+    let color;
+    if (inZone(x, y, rocky)) color = rng() < 0.6 ? patchColors.grey : patchColors.dirt;
+    else if (inZone(x, y, berryField)) color = rng() < 0.6 ? patchColors.berry : patchColors.light;
+    else if (inZone(x, y, grove)) color = rng() < 0.6 ? patchColors.deep : patchColors.dark;
+    else color = [patchColors.light, patchColors.dark, patchColors.dirt, patchColors.mid, patchColors.deep][Math.floor(rng() * 5)];
+    groundPatches.push({
+      x, y, rx: 30 + rng() * 100, ry: 16 + rng() * 50, rot: (rng() - 0.5) * 0.6, color,
+    });
+  }
+  // Small ground detail: grass tufts, flowers, pebbles, mushrooms, twigs.
+  // Density follows the biome: flowers in the Berry Field, pebbles in the
+  // Rocky Area, dark grass and mushrooms in the grove.
+  const groundDecor = [];
+  for (let i = 0; i < 240; i += 1) {
+    const x = rng() * FIELD.width;
+    const y = 90 + rng() * (FIELD.height - 90);
+    let kind;
+    const r = rng();
+    if (inZone(x, y, rocky)) kind = r < 0.55 ? 'pebble' : r < 0.8 ? 'grass' : 'twig';
+    else if (inZone(x, y, berryField)) kind = r < 0.4 ? 'flower' : r < 0.7 ? 'grass' : r < 0.85 ? 'pebble' : 'twig';
+    else if (inZone(x, y, grove)) kind = r < 0.6 ? 'grass' : r < 0.75 ? 'mushroom' : r < 0.9 ? 'twig' : 'flower';
+    else kind = r < 0.55 ? 'grass' : r < 0.7 ? 'flower' : r < 0.85 ? 'pebble' : r < 0.93 ? 'twig' : 'mushroom';
+    groundDecor.push({ x, y, kind, v: rng() });
+  }
+  // Two big landmarks as visual anchors (static, no collision, no gameplay):
+  // an ancient rune monolith (south-west) and a fallen giant trunk (east).
+  const landmarks = [
+    { kind: 'monolith', x: 150, y: 470 },
+    { kind: 'giantlog', x: 1130, y: 430 },
+  ];
+  // Cluster a few bushes and trees (same counts, positions only) so the
+  // forest reads as groves, not a uniform grid.
+  for (let i = 0; i < 2; i += 1) {
+    const c = bushes[i * 4];
+    const m = bushes[i * 4 + 2];
+    if (c && m) {
+      m.x = Math.max(MARGIN, Math.min(FIELD.width - MARGIN, c.x + (rng() - 0.5) * 70));
+      m.y = Math.max(96, Math.min(FIELD.height - MARGIN, c.y + (rng() - 0.5) * 60));
+      if (dist(m.x, m.y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) { m.x = c.x; m.y = c.y; }
+    }
+  }
+  for (let i = 0; i < 3; i += 1) {
+    const t = trees[10 + i];
+    if (t) {
+      t.x = Math.max(MARGIN, Math.min(FIELD.width - MARGIN, grove.x + (rng() - 0.5) * grove.rx * 1.2));
+      t.y = Math.max(96, Math.min(FIELD.height - MARGIN, grove.y + (rng() - 0.5) * grove.ry * 1.2));
+    }
+  }
+
   return {
     rng,
     time: 0,
@@ -138,7 +204,7 @@ export function createWorld(rng) {
     healTimer: 0,
     inv: { wood: 0, stone: 0, berries: 0, fiber: 0, torch: 0, meal: 0, sword: 0, spear: 0, bow: 0 },
     selectedSlot: 0,
-    trees, rocks, bushes, tufts, speckles,
+    trees, rocks, bushes, tufts, speckles, groundPatches, groundDecor, landmarks,
     campfires: [],
     walls: [],
     traps: [],
