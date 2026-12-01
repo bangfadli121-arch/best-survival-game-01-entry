@@ -116,6 +116,10 @@ export const RECIPES = [
 
 export const FOOD = { berryHunger: 10, mealHunger: 35 };
 
+/** The Golden Apple (v4.9): rare boss loot. Eating one heals 50 HP and
+ * grants Well-fed for 30 s, on top of hunger's own Well-fed. */
+export const GOLDEN_APPLE = { healHp: 50, wellFedSeconds: 30 };
+
 /** Hotbar slots: 1 axe, then the four gathered resources. */
 export const HOTBAR = [
   { id: 'axe', label: 'Axe', key: '1' },
@@ -163,6 +167,9 @@ export const PALETTE = {
   spearTip: '#b0bec5',
   flame: '#ff9800',
   flameCore: '#ffeb3b',
+  goldApple: '#ffb300',
+  goldAppleDark: '#ff8f00',
+  goldAppleLeaf: '#43a047',
   playerSkin: '#f1c27d',
   playerShirt: '#4a7c59',
   playerPants: '#5d4037',
