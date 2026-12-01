@@ -148,6 +148,67 @@ export function stageShot(name, rng, render) {
     state.buildSelected = 1;
     state.message = '';
     state.messageTimer = 0;
+  } else if (name === 'inventory') {
+    // v4.8: backpack open over a lived-in day camp — the 4x4 grid with the
+    // gathered resources, chest hint on the right side of the panel.
+    fastForward(state, 18);
+    giveStarterKit(state);
+    state.inv.wood = 14;
+    state.inv.stone = 9;
+    state.inv.sword = 1;
+    state.player.weapon = 'sword';
+    state.player.x = 600;
+    state.player.y = 400;
+    placeCamp(state, 700, 430);
+    placeWallRow(state, 780, 470, 2);
+    state.inventoryOpen = true;
+    state.message = '';
+    state.messageTimer = 0;
+  } else if (name === 'chest') {
+    // v4.8: storage chest placed beside the camp, open with items inside —
+    // pack grid on the left, chest grid on the right, both readable.
+    fastForward(state, 18);
+    giveStarterKit(state);
+    state.inv.wood = 14;
+    state.inv.stone = 9;
+    state.inv.sword = 1;
+    state.player.weapon = 'sword';
+    state.player.x = 660;
+    state.player.y = 420;
+    state.player.facing = 1;
+    state.player.faceY = 0;
+    placeCamp(state, 700, 430);
+    placeWallRow(state, 780, 470, 2);
+    state.chests.push({
+      x: 740, y: 470,
+      items: { wood: 3, stone: 2, berries: 4, fiber: 1, torch: 0, meal: 1 },
+    });
+    state.chestOpen = 0;
+    state.inventoryOpen = true;
+    state.message = '';
+    state.messageTimer = 0;
+  } else if (name === 'chestworld') {
+    // v4.8 verification only: the chest as it sits in the world — wooden box
+    // with gold trim, "F — Open Chest" prompt, player standing close. Panel
+    // closed so the world rendering itself can be checked.
+    fastForward(state, 18);
+    giveStarterKit(state);
+    state.inv.wood = 14;
+    state.inv.stone = 9;
+    state.inv.sword = 1;
+    state.player.weapon = 'sword';
+    state.player.x = 700;
+    state.player.y = 440;
+    state.player.facing = 1;
+    state.player.faceY = 0;
+    placeCamp(state, 700, 430);
+    placeWallRow(state, 780, 470, 2);
+    state.chests.push({
+      x: 740, y: 470,
+      items: { wood: 3, stone: 2, berries: 4, fiber: 1, torch: 0, meal: 1 },
+    });
+    state.message = '';
+    state.messageTimer = 0;
   } else if (name === 'title') {
     // Title screen over the living world, late afternoon. The hero stands
     // off to one side so no text ever sits on top of them.
