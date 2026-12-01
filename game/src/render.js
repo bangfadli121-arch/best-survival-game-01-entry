@@ -99,6 +99,37 @@ function circle(ctx, x, y, r, fill) {
   ctx.fill();
 }
 
+/** 1px vertical hairline divider between HUD zones. */
+function hairlineV(ctx, x, y0, y1) {
+  ctx.strokeStyle = 'rgba(255,214,122,0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x + 0.5, y0);
+  ctx.lineTo(x + 0.5, y1);
+  ctx.stroke();
+}
+
+/** 1px horizontal hairline, e.g. the gold rule under a heading. */
+function hairlineH(ctx, x0, x1, y, color) {
+  ctx.strokeStyle = color || 'rgba(255,214,122,0.5)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x0, y);
+  ctx.lineTo(x1, y);
+  ctx.stroke();
+}
+
+/** One night pip: a small moon, filled gold once that night is survived. */
+function moonPip(ctx, x, y, r, filled) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = filled ? '#ffeb3b' : 'rgba(255,248,231,0.22)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,235,59,0.55)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
 /** Soft ellipse shadow under a thing standing on the ground. */
 function groundShadow(ctx, x, y, rx, ry, alpha) {
   ctx.fillStyle = `rgba(0,0,0,${alpha || 0.25})`;
@@ -1014,104 +1045,104 @@ function drawNight(ctx, state, time) {
 function drawHUD(ctx, state, screen) {
   const info = phaseInfo(state);
   const topY = 10;
-  // --- top glass bar: hearts + hunger | day dial | objective | inventory ---
+  const barCY = topY + 28; // vertical centre of the top bar
+  // --- top glass bar, three zones split by hairlines: vitals | cycle | goal+pack ---
   glassPanel(ctx, 10, topY, 1260, 56, 12);
-  // Hearts.
+  // Zone A — vitals: hearts + hunger, centred on the bar's middle line.
   for (let i = 0; i < HEARTS_MAX; i += 1) {
-    drawHeart(ctx, 44 + i * 30, topY + 28, 26, i < state.hearts);
+    drawHeart(ctx, 40 + i * 28, barCY, 24, i < state.hearts);
   }
-  // Hunger bar.
+  // Hunger: small-caps label above the bar, number at its right end.
   ctx.fillStyle = GOLD;
-  ctx.font = 'bold 11px ' + FONT;
+  ctx.font = 'bold 9px ' + FONT;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('HUNGER', 200, topY + 11);
+  ctx.fillText('HUNGER', 196, topY + 11);
   ctx.fillStyle = '#2a1c10';
-  panel(ctx, 200, topY + 20, 190, 20, 8);
+  panel(ctx, 196, topY + 17, 180, 16, 8);
   ctx.fill();
-  const hw = 190 * (state.hunger / HUNGER_MAX);
+  const hw = 180 * (state.hunger / HUNGER_MAX);
   if (hw > 2) {
-    const hg = ctx.createLinearGradient(200, 0, 390, 0);
+    const hg = ctx.createLinearGradient(196, 0, 376, 0);
     hg.addColorStop(0, '#ffb300');
     hg.addColorStop(1, '#ff7043');
     ctx.fillStyle = hg;
-    panel(ctx, 200, topY + 20, hw, 20, 8);
+    panel(ctx, 196, topY + 17, hw, 16, 8);
     ctx.fill();
     // Shine stripe on the fill.
     ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.fillRect(204, topY + 23, Math.max(0, hw - 8), 4);
+    ctx.fillRect(200, topY + 20, Math.max(0, hw - 8), 3);
   }
   ctx.fillStyle = PALETTE.text;
   ctx.font = 'bold 13px ' + FONT;
-  ctx.fillText(`${Math.round(state.hunger)}`, 398, topY + 30);
-  // Day / night dial, centre: dark face, gold ring, sun or moon, orbiting dot.
+  ctx.fillText(`${Math.round(state.hunger)}`, 384, barCY);
+  hairlineV(ctx, 448, topY + 10, topY + 46);
+  // Zone B — cycle: night pips | day dial | day + countdown.
+  // Night pips: one small moon per night, filled gold for each night survived.
+  const nightsDone = state.won ? NIGHTS_TO_WIN : state.day - 1;
+  ctx.fillStyle = GOLD_DIM;
+  ctx.font = 'bold 9px ' + FONT;
+  ctx.textAlign = 'center';
+  ctx.fillText('NIGHTS', 526, topY + 11);
+  for (let i = 0; i < NIGHTS_TO_WIN; i += 1) {
+    moonPip(ctx, 492 + i * 17, barCY + 2, 5.5, i < nightsDone);
+  }
+  // Day / night dial: dark face, gold ring, sun or moon, orbiting dot.
   const cx = 640;
   ctx.fillStyle = '#241a10';
   ctx.beginPath();
-  ctx.arc(cx, topY + 20, 16, 0, Math.PI * 2);
+  ctx.arc(cx, barCY, 15, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = GOLD_DIM;
   ctx.lineWidth = 2;
   ctx.stroke();
   if (state.isNight) {
-    const mg = ctx.createRadialGradient(cx - 2, topY + 18, 1, cx, topY + 20, 8);
+    const mg = ctx.createRadialGradient(cx - 2, barCY - 2, 1, cx, barCY, 8);
     mg.addColorStop(0, '#ffffff');
     mg.addColorStop(1, '#d8d5a8');
     ctx.fillStyle = mg;
     ctx.beginPath();
-    ctx.arc(cx, topY + 20, 7, 0, Math.PI * 2);
+    ctx.arc(cx, barCY, 7, 0, Math.PI * 2);
     ctx.fill();
   } else {
     ctx.fillStyle = '#ffeb3b';
     ctx.beginPath();
-    ctx.arc(cx, topY + 20, 7, 0, Math.PI * 2);
+    ctx.arc(cx, barCY, 7, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#ffeb3b';
     ctx.lineWidth = 1.6;
     for (let i = 0; i < 8; i += 1) {
       const a = (i / 8) * Math.PI * 2;
       ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * 10, topY + 20 + Math.sin(a) * 10);
-      ctx.lineTo(cx + Math.cos(a) * 12.5, topY + 20 + Math.sin(a) * 12.5);
+      ctx.moveTo(cx + Math.cos(a) * 10, barCY + Math.sin(a) * 10);
+      ctx.lineTo(cx + Math.cos(a) * 12.5, barCY + Math.sin(a) * 12.5);
       ctx.stroke();
     }
   }
   const frac = state.timeInPhase / info.total;
   const angle = -Math.PI / 2 + frac * Math.PI * 2;
   const dotX = cx + Math.cos(angle) * 11;
-  const dotY = topY + 20 + Math.sin(angle) * 11;
+  const dotY = barCY + Math.sin(angle) * 11;
   circle(ctx, dotX, dotY, 4, state.isNight ? '#eceff1' : '#ff9800');
   const next = state.isNight ? `dawn in ${Math.ceil(info.left)}s` : `night in ${Math.ceil(info.left)}s`;
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = 'bold 11px ' + FONT;
-  ctx.textAlign = 'center';
-  ctx.fillText(`${state.isNight ? 'NIGHT' : 'DAY'} ${state.day} — ${next}`, cx, topY + 50);
-  // Night pips: one small moon per night, filled gold for each night survived.
-  const nightsDone = state.won ? NIGHTS_TO_WIN : state.day - 1;
-  for (let i = 0; i < NIGHTS_TO_WIN; i += 1) {
-    const px = 482 + i * 17;
-    ctx.beginPath();
-    ctx.arc(px, topY + 28, 5.5, 0, Math.PI * 2);
-    ctx.fillStyle = i < nightsDone ? '#ffeb3b' : 'rgba(255,248,231,0.22)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,235,59,0.55)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-  // Objective, right of centre.
   ctx.textAlign = 'left';
+  ctx.fillStyle = PALETTE.text;
   ctx.font = 'bold 13px ' + FONT;
+  ctx.fillText(`${state.isNight ? 'NIGHT' : 'DAY'} ${state.day}`, 664, barCY - 8);
+  ctx.font = '11px ' + FONT;
+  ctx.fillStyle = PALETTE.muted;
+  ctx.fillText(next, 664, barCY + 9);
+  hairlineV(ctx, 816, topY + 10, topY + 46);
+  // Zone C — goal (one line) + pack (stacked icon-over-count chips).
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 12px ' + FONT;
   ctx.fillStyle = PALETTE.parchment;
   const objective = state.won
     ? 'You survived all 5 nights!'
     : state.isNight
       ? `Survive the night — ${state.wolves.filter((w) => w.hp > 0).length} wolves out`
       : `Gather by day — survive ${NIGHTS_TO_WIN} nights`;
-  ctx.fillText(objective, 760, topY + 20);
-  ctx.font = '12px ' + FONT;
-  ctx.fillStyle = PALETTE.muted;
-  ctx.fillText(`Night ${state.day} of ${NIGHTS_TO_WIN}  •  Wolves slain ${state.wolvesSlain}`, 760, topY + 40);
-  // Inventory chips, far right.
+  ctx.fillText(objective, 832, barCY);
   const chips = [
     ['🪵', state.inv.wood],
     ['🪨', state.inv.stone],
@@ -1120,21 +1151,22 @@ function drawHUD(ctx, state, screen) {
     ['🔥', state.inv.torch],
     ['🍲', state.inv.meal],
   ];
-  let chipX = 1000;
-  ctx.font = '13px ' + FONT;
+  let chipX = 1056;
   for (const [icon, count] of chips) {
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    panel(ctx, chipX, topY + 12, 40, 32, 6);
+    panel(ctx, chipX, topY + 12, 30, 32, 6);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,214,122,0.3)';
     ctx.lineWidth = 1;
-    panel(ctx, chipX, topY + 12, 40, 32, 6);
+    panel(ctx, chipX, topY + 12, 30, 32, 6);
     ctx.stroke();
     ctx.textAlign = 'center';
+    ctx.font = '13px ' + FONT;
     ctx.fillStyle = PALETTE.text;
-    ctx.fillText(icon, chipX + 12, topY + 28);
-    ctx.fillText(String(count), chipX + 29, topY + 28);
-    chipX += 42;
+    ctx.fillText(icon, chipX + 15, topY + 23);
+    ctx.font = 'bold 11px ' + FONT;
+    ctx.fillText(String(count), chipX + 15, topY + 37);
+    chipX += 34;
   }
 
   // --- hotbar, bottom centre ---
@@ -1164,37 +1196,48 @@ function drawHUD(ctx, state, screen) {
     }
     ctx.textAlign = 'center';
     ctx.font = '18px ' + FONT;
-    ctx.fillText(icons[i], sx + 25, barY + 24);
-    ctx.font = 'bold 11px ' + FONT;
+    ctx.fillText(icons[i], sx + 25, barY + 23);
+    ctx.font = 'bold 10px ' + FONT;
     ctx.fillStyle = PALETTE.parchment;
-    ctx.fillText(labels[i], sx + 25, barY + 42);
+    ctx.fillText(labels[i], sx + 25, barY + 41);
     if (counts[i] !== null) {
-      ctx.font = 'bold 12px ' + FONT;
+      ctx.font = 'bold 11px ' + FONT;
       ctx.fillStyle = '#fff';
       ctx.textAlign = 'right';
-      ctx.fillText(String(counts[i]), sx + 46, barY + 16);
+      ctx.fillText(String(counts[i]), sx + 46, barY + 15);
     }
     ctx.fillStyle = PALETTE.muted;
-    ctx.font = '10px ' + FONT;
+    ctx.font = '9px ' + FONT;
     ctx.textAlign = 'left';
-    ctx.fillText(String(i + 1), sx + 4, barY + 16);
+    ctx.fillText(String(i + 1), sx + 4, barY + 15);
   }
 
   // --- transient message line ---
   if (state.messageTimer > 0) {
-    ctx.font = 'bold 16px ' + FONT;
+    ctx.font = 'bold 15px ' + FONT;
     ctx.textAlign = 'center';
     const w = ctx.measureText(state.message).width + 32;
-    glassPanel(ctx, (FIELD.width - w) / 2, 84, w, 32, 8);
+    glassPanel(ctx, (FIELD.width - w) / 2, 82, w, 30, 8);
     ctx.fillStyle = PALETTE.text;
-    ctx.fillText(state.message, FIELD.width / 2, 101);
+    ctx.fillText(state.message, FIELD.width / 2, 97);
   }
 
-  // --- controls hint ---
-  ctx.font = '12px ' + FONT;
-  ctx.textAlign = 'right';
-  ctx.fillStyle = 'rgba(255,248,231,0.7)';
-  ctx.fillText('WASD move • Click / Space chop • E eat • B build • P pause', FIELD.width - 14, FIELD.height - 76);
+  // --- controls hint, tucked into a quiet pill at the bottom right ---
+  const hint = 'WASD move  •  Click / Space chop  •  E eat  •  B build  •  P pause';
+  ctx.font = '11px ' + FONT;
+  ctx.textAlign = 'left';
+  const hintW = ctx.measureText(hint).width + 24;
+  const hintX = FIELD.width - 14 - hintW;
+  const hintY = FIELD.height - 40;
+  ctx.fillStyle = 'rgba(10,14,8,0.45)';
+  panel(ctx, hintX, hintY, hintW, 26, 13);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,214,122,0.25)';
+  ctx.lineWidth = 1;
+  panel(ctx, hintX, hintY, hintW, 26, 13);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,248,231,0.75)';
+  ctx.fillText(hint, hintX + 12, hintY + 13);
 }
 
 function drawBuildMenu(ctx, state) {
@@ -1216,6 +1259,7 @@ function drawBuildMenu(ctx, state) {
   ctx.font = '13px ' + FONT;
   ctx.fillStyle = PALETTE.muted;
   ctx.fillText('Click a recipe or press 1-4 to craft it  •  B to close', FIELD.width / 2, y + 62);
+  hairlineH(ctx, x + 24, x + w - 24, y + 72);
   RECIPES.forEach((recipe, i) => {
     const ry = y + 80 + i * 58;
     const blocked = craftBlockedReason(state, recipe);
@@ -1227,13 +1271,23 @@ function drawBuildMenu(ctx, state) {
     ctx.lineWidth = selected ? 2 : 1;
     panel(ctx, x + 18, ry, w - 36, 50, 8);
     ctx.stroke();
+    // Number badge: gold ring + numeral, so the row reads at a glance.
+    ctx.beginPath();
+    ctx.arc(x + 36, ry + 25, 10, 0, Math.PI * 2);
+    ctx.strokeStyle = selected ? GOLD : 'rgba(255,214,122,0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = selected ? GOLD : GOLD_DIM;
+    ctx.font = 'bold 12px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.fillText(String(i + 1), x + 36, ry + 25);
     ctx.textAlign = 'left';
     ctx.fillStyle = PALETTE.text;
     ctx.font = 'bold 16px ' + FONT;
-    ctx.fillText(`${i + 1}. ${recipe.name}`, x + 34, ry + 20);
+    ctx.fillText(recipe.name, x + 56, ry + 20);
     ctx.font = '12px ' + FONT;
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText(recipe.desc, x + 34, ry + 38);
+    ctx.fillText(recipe.desc, x + 56, ry + 38);
     const cost = Object.entries(recipe.cost).map(([k, v]) => `${v} ${k}`).join(' + ');
     ctx.textAlign = 'right';
     ctx.font = 'bold 13px ' + FONT;
@@ -1278,10 +1332,11 @@ function drawTitle(ctx, state, time) {
   ctx.fillStyle = '#fff8e7';
   ctx.font = 'bold 26px ' + FONT;
   ctx.fillText('Survive 5 Nights', FIELD.width / 2, 256);
+  hairlineH(ctx, FIELD.width / 2 - 70, FIELD.width / 2 + 70, 278);
   ctx.font = '16px ' + FONT;
   ctx.fillStyle = 'rgba(215,201,168,0.95)';
-  ctx.fillText('Gather wood, stone, berries and fiber by day. Build a campfire,', FIELD.width / 2, 302);
-  ctx.fillText('raise walls, and hold out when the shadow wolves come at night.', FIELD.width / 2, 326);
+  ctx.fillText('Gather wood, stone, berries and fiber by day.', FIELD.width / 2, 306);
+  ctx.fillText('Build a campfire, raise walls, and hold out at night.', FIELD.width / 2, 330);
   // Golden play pill, gently pulsing.
   const blink = 0.85 + 0.15 * Math.sin(time * 3);
   ctx.save();
@@ -1297,12 +1352,22 @@ function drawTitle(ctx, state, time) {
   ctx.fillStyle = '#2b1d10';
   ctx.font = 'bold 18px ' + FONT;
   ctx.fillText('▶  Click or press Enter to play', FIELD.width / 2, 408);
+  // Controls, tucked into a quiet pill so the line reads as one unit.
+  const keys = 'WASD move  •  Click / Space chop  •  1-5 hotbar  •  E eat  •  B build  •  P pause';
   ctx.font = '14px ' + FONT;
+  const keysW = ctx.measureText(keys).width + 36;
+  ctx.fillStyle = 'rgba(10,14,8,0.4)';
+  panel(ctx, FIELD.width / 2 - keysW / 2, 444, keysW, 32, 16);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,214,122,0.25)';
+  ctx.lineWidth = 1;
+  panel(ctx, FIELD.width / 2 - keysW / 2, 444, keysW, 32, 16);
+  ctx.stroke();
   ctx.fillStyle = 'rgba(215,201,168,0.9)';
-  ctx.fillText('WASD move  •  Click / Space chop  •  1-5 hotbar  •  E eat  •  B build  •  P pause', FIELD.width / 2, 462);
+  ctx.fillText(keys, FIELD.width / 2, 466);
   if (state.bestNights > 0) {
     ctx.fillStyle = '#a5d6a7';
-    ctx.fillText(`Best run: survived ${state.bestNights} night${state.bestNights === 1 ? '' : 's'}`, FIELD.width / 2, 494);
+    ctx.fillText(`Best run: survived ${state.bestNights} night${state.bestNights === 1 ? '' : 's'}`, FIELD.width / 2, 502);
   }
 }
 
@@ -1323,32 +1388,41 @@ function drawEndScreen(ctx, state, won) {
   ctx.shadowBlur = 26;
   ctx.fillStyle = won ? '#a5d6a7' : '#ef9a9a';
   ctx.font = 'bold 52px ' + FONT;
-  ctx.fillText(won ? 'YOU SURVIVED!' : 'THE FOREST CLAIMS YOU', FIELD.width / 2, 250);
+  ctx.fillText(won ? 'YOU SURVIVED!' : 'THE FOREST CLAIMS YOU', FIELD.width / 2, 240);
   ctx.restore();
+  hairlineH(ctx, FIELD.width / 2 - 90, FIELD.width / 2 + 90, 266, won ? 'rgba(165,214,167,0.6)' : 'rgba(239,154,154,0.6)');
   ctx.fillStyle = PALETTE.text;
   ctx.font = '20px ' + FONT;
   ctx.fillText(
     won
       ? 'Five nights under the ember light — dawn is yours.'
       : `You fell on ${state.isNight ? 'night' : 'day'} ${state.day}. The wolves keep the wood.`,
-    FIELD.width / 2, 300,
+    FIELD.width / 2, 298,
   );
+  // Nights survived, as the same moon pips the HUD uses.
+  const survived = won ? NIGHTS_TO_WIN : state.day - 1;
+  ctx.fillStyle = PALETTE.muted;
+  ctx.font = 'bold 10px ' + FONT;
+  ctx.fillText('NIGHTS SURVIVED', FIELD.width / 2, 332);
+  for (let i = 0; i < NIGHTS_TO_WIN; i += 1) {
+    moonPip(ctx, FIELD.width / 2 + (i - 2) * 20, 352, 6, i < survived);
+  }
   ctx.font = '16px ' + FONT;
   ctx.fillStyle = PALETTE.muted;
   ctx.fillText(
     `Gathered ${state.gathered} resources  •  Crafted ${state.crafted} things  •  Wolves slain ${state.wolvesSlain}`,
-    FIELD.width / 2, 340,
+    FIELD.width / 2, 392,
   );
   const blink = 0.7 + 0.3 * Math.sin(state.time * 3);
   ctx.save();
   ctx.globalAlpha = blink;
   ctx.fillStyle = 'rgba(255,176,0,0.95)';
-  panel(ctx, FIELD.width / 2 - 150, 386, 300, 44, 22);
+  panel(ctx, FIELD.width / 2 - 150, 424, 300, 44, 22);
   ctx.fill();
   ctx.restore();
   ctx.fillStyle = '#2b1d10';
   ctx.font = 'bold 17px ' + FONT;
-  ctx.fillText('Press R or click to try again', FIELD.width / 2, 414);
+  ctx.fillText('Press R or click to try again', FIELD.width / 2, 452);
 }
 
 /** Daytime butterflies: three of them wander the clearing on slow looping
@@ -1459,17 +1533,18 @@ export function createRenderer(canvas) {
       if (screen === SCREEN_PAUSED) {
         ctx.fillStyle = 'rgba(0,0,0,0.5)';
         ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+        glassPanel(ctx, FIELD.width / 2 - 220, 285, 440, 150, 14);
         ctx.textAlign = 'center';
         ctx.save();
         ctx.shadowColor = 'rgba(255,214,122,0.7)';
         ctx.shadowBlur = 18;
         ctx.fillStyle = PALETTE.text;
         ctx.font = 'bold 44px ' + FONT;
-        ctx.fillText('PAUSED', FIELD.width / 2, 330);
+        ctx.fillText('PAUSED', FIELD.width / 2, 350);
         ctx.restore();
         ctx.font = '16px ' + FONT;
         ctx.fillStyle = PALETTE.muted;
-        ctx.fillText('Press P or Escape to keep surviving', FIELD.width / 2, 372);
+        ctx.fillText('Press P or Escape to keep surviving', FIELD.width / 2, 392);
       }
       if (screen === SCREEN_OVER) drawEndScreen(ctx, state, false);
       if (screen === SCREEN_WIN) drawEndScreen(ctx, state, true);
