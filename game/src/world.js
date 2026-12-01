@@ -28,7 +28,27 @@ export const EVENT_EAT = 'eat';
 
 const SPAWN = { x: 640, y: 360 };
 const MARGIN = 46;
-const CLEAR_RADIUS = 130;
+const CLEAR_RADIUS = 150;
+
+// Dirt paths (v4.7): worn trails from the spawn clearing to the obelisk,
+// the fallen giant log and the pond. Nodes keep off them so the map reads
+// as groves + clearings + trails, not a random scatter.
+const PATHS = [
+  { ax: 640, ay: 360, bx: 150, by: 470 },
+  { ax: 640, ay: 360, bx: 1130, by: 430 },
+  { ax: 640, ay: 360, bx: 1060, by: 195 },
+];
+function distToSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy || 1;
+  let t = ((px - ax) * dx + (py - ay) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+function nearPath(x, y, margin) {
+  return PATHS.some((p) => distToSeg(x, y, p.ax, p.ay, p.bx, p.by) < margin);
+}
 
 /** Distance helpers. */
 function dist(ax, ay, bx, by) {
@@ -50,6 +70,32 @@ function scatter(rng, count, minGap, avoid) {
   return placed;
 }
 
+/** Place `count` points clustered around the given ellipse centers
+ * (groves), with the same spawn-clear / path-corridor / min-gap rules as
+ * scatter, plus a keep-out around the pond so no trunk stands in water. */
+function clusterScatter(rng, count, centers, minGap, avoid) {
+  const placed = [];
+  let guard = 0;
+  while (placed.length < count && guard < count * 400) {
+    guard += 1;
+    const c = centers[Math.floor(rng() * centers.length)];
+    const a = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng());
+    const x = c.x + Math.cos(a) * r * c.rx;
+    const y = c.y + Math.sin(a) * r * c.ry;
+    if (x < MARGIN || x > FIELD.width - MARGIN) continue;
+    if (y < 96 || y > FIELD.height - MARGIN) continue;
+    if (dist(x, y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) continue;
+    if (nearPath(x, y, 48)) continue;
+    // Keep trunks out of the pond (north-east, 1060/195, rx 95 ry 52).
+    if (((x - 1060) / 105) ** 2 + ((y - 195) / 62) ** 2 <= 1) continue;
+    if (avoid && avoid.some((p) => dist(x, y, p.x, p.y) < minGap)) continue;
+    if (placed.some((p) => dist(x, y, p.x, p.y) < minGap)) continue;
+    placed.push({ x, y });
+  }
+  return placed;
+}
+
 /** Build a fresh world from a seeded generator. */
 export function createWorld(rng) {
   const speckles = [];
@@ -62,18 +108,52 @@ export function createWorld(rng) {
       flower: rng() < 0.06,
     });
   }
-  const trees = scatter(rng, 26, 62).map((p) => ({
+  // v4.7 structured layout: trees grow in 3 groves (pine grove north-west,
+  // a second grove north-centre, a third south-centre), rocks sit in 2
+  // clusters, bushes hug the berry field and the south grove — with an open
+  // clearing around spawn and worn trails kept free of nodes.
+  const groveA = clusterScatter(rng, 10, [{ x: 185, y: 205, rx: 150, ry: 95 }], 55).map((p) => ({
+    ...p, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: rng() * Math.PI * 2, pine: true,
+  }));
+  const groveB = clusterScatter(rng, 9, [{ x: 830, y: 165, rx: 130, ry: 75 }], 50, groveA).map((p) => ({
     ...p, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: rng() * Math.PI * 2,
   }));
-  const rocks = scatter(rng, 14, 58, trees).map((p) => ({
+  const groveC = clusterScatter(rng, 7, [{ x: 690, y: 615, rx: 130, ry: 60 }], 55, [...groveA, ...groveB]).map((p) => ({
+    ...p, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: rng() * Math.PI * 2,
+  }));
+  const trees = [...groveA, ...groveB, ...groveC];
+  const rocks = [
+    ...clusterScatter(rng, 8, [{ x: 1060, y: 565, rx: 130, ry: 70 }], 52, trees),
+    ...clusterScatter(rng, 6, [{ x: 330, y: 145, rx: 130, ry: 55 }], 48, trees),
+  ].map((p) => ({
     ...p, kind: 'rock', hits: ROCK.hits, maxHits: ROCK.hits, size: 16 + rng() * 12,
   }));
-  const bushes = scatter(rng, 12, 56, [...trees, ...rocks]).map((p) => ({
+  const bushes = [
+    ...clusterScatter(rng, 7, [{ x: 195, y: 565, rx: 150, ry: 70 }], 50, [...trees, ...rocks]),
+    ...clusterScatter(rng, 5, [{ x: 540, y: 615, rx: 120, ry: 60 }], 46, [...trees, ...rocks]),
+  ].map((p) => ({
     ...p, kind: 'bush', hits: BUSH.hits, maxHits: BUSH.hits, berries: 5 + randomInt(rng, 0, 3),
   }));
-  const tufts = scatter(rng, 18, 44, [...trees, ...rocks, ...bushes]).map((p) => ({
-    ...p, kind: 'fiber', hits: FIBER_TUFT.hits, maxHits: FIBER_TUFT.hits,
-  }));
+  // Fiber tufts grow at the foot of trees and bushes, not out in the open.
+  const tufts = [];
+  {
+    const anchors = [...trees, ...rocks, ...bushes];
+    let guard = 0;
+    while (tufts.length < 18 && guard < 18 * 60) {
+      guard += 1;
+      const a = anchors[Math.floor(rng() * anchors.length)];
+      const ang = rng() * Math.PI * 2;
+      const d = 38 + rng() * 38;
+      const x = a.x + Math.cos(ang) * d;
+      const y = a.y + Math.sin(ang) * d * 0.8;
+      if (x < MARGIN || x > FIELD.width - MARGIN) continue;
+      if (y < 96 || y > FIELD.height - MARGIN) continue;
+      if (dist(x, y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) continue;
+      if (nearPath(x, y, 40)) continue;
+      if (tufts.some((p) => dist(x, y, p.x, p.y) < 44)) continue;
+      tufts.push({ x, y, kind: 'fiber', hits: FIBER_TUFT.hits, maxHits: FIBER_TUFT.hits });
+    }
+  }
   // Terrain variety: a pond (north-east) and a dark pine grove (north-west)
   // so the world is not one flat green. Both are visual zones; the pond is
   // shallow and walkable, the grove is just darker ground + pines.
@@ -85,62 +165,97 @@ export function createWorld(rng) {
   // nodes on top of the base scatter, so gathering rates stay the same.
   const rocky = { x: 1060, y: 565, rx: 155, ry: 92 };
   const berryField = { x: 195, y: 565, rx: 175, ry: 92 };
+  // Biome extras keep off the trails and the spawn clearing too (v4.7:
+  // a berry bush was sitting on the obelisk trail).
+  const placeInZone = (zone, sx, sy) => {
+    for (let tries = 0; tries < 60; tries += 1) {
+      const x = zone.x + (rng() - 0.5) * zone.rx * sx;
+      const y = zone.y + (rng() - 0.5) * zone.ry * sy;
+      if (dist(x, y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) continue;
+      if (nearPath(x, y, 48)) continue;
+      if (((x - 1060) / 105) ** 2 + ((y - 195) / 62) ** 2 <= 1) continue;
+      return { x, y };
+    }
+    return { x: zone.x, y: zone.y };
+  };
   for (let i = 0; i < 5; i += 1) {
     trees.push({
-      x: grove.x + (rng() - 0.5) * grove.rx * 1.5,
-      y: grove.y + (rng() - 0.5) * grove.ry * 1.4,
+      ...placeInZone(grove, 1.5, 1.4),
       kind: 'tree', hits: TREE.hits, maxHits: TREE.hits,
       sway: rng() * Math.PI * 2, pine: true,
     });
   }
   for (let i = 0; i < 6; i += 1) {
     rocks.push({
-      x: rocky.x + (rng() - 0.5) * rocky.rx * 1.5,
-      y: rocky.y + (rng() - 0.5) * rocky.ry * 1.4,
+      ...placeInZone(rocky, 1.5, 1.4),
       kind: 'rock', hits: ROCK.hits, maxHits: ROCK.hits, size: 16 + rng() * 12,
     });
   }
   for (let i = 0; i < 6; i += 1) {
     bushes.push({
-      x: berryField.x + (rng() - 0.5) * berryField.rx * 1.5,
-      y: berryField.y + (rng() - 0.5) * berryField.ry * 1.4,
+      ...placeInZone(berryField, 1.5, 1.4),
       kind: 'bush', hits: BUSH.hits, maxHits: BUSH.hits, berries: 5 + randomInt(rng, 0, 3),
     });
   }
 
   // --- v4.4 visual decor (seeded, decoration only — no gameplay effect) ---
-  // Ground patches: big soft blotches of light/dark green, dirt and grey so
-  // no stretch of grass reads flat. Tint follows the biome under it.
+  // Ground patches: small faint blotches of light/dark green, dirt and grey
+  // so no stretch of grass reads flat. Tint follows the biome under it.
+  // (v4.7: shrunk + faded + spaced — the big overlapping blobs read as
+  // blotches when zoomed in.)
   const inZone = (x, y, z) => ((x - z.x) / z.rx) ** 2 + ((y - z.y) / z.ry) ** 2 <= 1;
   const groundPatches = [];
   const patchColors = {
-    light: 'rgba(166,214,110,0.20)',
-    dark: 'rgba(24,74,38,0.20)',
-    dirt: 'rgba(170,140,90,0.14)',
-    mid: 'rgba(110,180,90,0.16)',
-    deep: 'rgba(16,52,26,0.18)',
-    grey: 'rgba(130,128,122,0.30)',
-    berry: 'rgba(200,210,100,0.28)',
+    light: 'rgba(166,214,110,0.10)',
+    dark: 'rgba(24,74,38,0.10)',
+    dirt: 'rgba(170,140,90,0.08)',
+    mid: 'rgba(110,180,90,0.08)',
+    deep: 'rgba(16,52,26,0.09)',
+    grey: 'rgba(130,128,122,0.14)',
+    berry: 'rgba(200,210,100,0.12)',
   };
   for (let i = 0; i < 90; i += 1) {
-    const x = rng() * FIELD.width;
-    const y = rng() * FIELD.height;
+    let x = 0;
+    let y = 0;
+    let ok = false;
+    for (let tries = 0; tries < 40 && !ok; tries += 1) {
+      x = rng() * FIELD.width;
+      y = rng() * FIELD.height;
+      ok = groundPatches.every((p) => dist(x, y, p.x, p.y) >= 55);
+    }
     let color;
     if (inZone(x, y, rocky)) color = rng() < 0.6 ? patchColors.grey : patchColors.dirt;
     else if (inZone(x, y, berryField)) color = rng() < 0.6 ? patchColors.berry : patchColors.light;
     else if (inZone(x, y, grove)) color = rng() < 0.6 ? patchColors.deep : patchColors.dark;
     else color = [patchColors.light, patchColors.dark, patchColors.dirt, patchColors.mid, patchColors.deep][Math.floor(rng() * 5)];
     groundPatches.push({
-      x, y, rx: 30 + rng() * 100, ry: 16 + rng() * 50, rot: (rng() - 0.5) * 0.6, color,
+      x, y, rx: 20 + rng() * 35, ry: 10 + rng() * 16, rot: (rng() - 0.5) * 0.6, color,
     });
   }
   // Small ground detail: grass tufts, flowers, pebbles, mushrooms, twigs.
   // Density follows the biome: flowers in the Berry Field, pebbles in the
   // Rocky Area, dark grass and mushrooms in the grove.
   const groundDecor = [];
+  const decorAnchors = [...trees, ...rocks, ...bushes, ...tufts];
   for (let i = 0; i < 240; i += 1) {
-    const x = rng() * FIELD.width;
-    const y = 90 + rng() * (FIELD.height - 90);
+    // v4.7: decor hugs the nodes (or lines the trails) instead of
+    // scattering evenly across the whole map.
+    let x;
+    let y;
+    if (rng() < 0.85) {
+      const a = decorAnchors[Math.floor(rng() * decorAnchors.length)];
+      const ang = rng() * Math.PI * 2;
+      const d = 18 + rng() * 48;
+      x = a.x + Math.cos(ang) * d;
+      y = a.y + Math.sin(ang) * d * 0.8;
+    } else {
+      const p = PATHS[Math.floor(rng() * PATHS.length)];
+      const tt = rng();
+      x = p.ax + (p.bx - p.ax) * tt + (rng() - 0.5) * 56;
+      y = p.ay + (p.by - p.ay) * tt + (rng() - 0.5) * 44;
+    }
+    x = Math.max(8, Math.min(FIELD.width - 8, x));
+    y = Math.max(90, Math.min(FIELD.height - 8, y));
     let kind;
     const r = rng();
     if (inZone(x, y, rocky)) kind = r < 0.55 ? 'pebble' : r < 0.8 ? 'grass' : 'twig';
@@ -154,31 +269,28 @@ export function createWorld(rng) {
     else if (kind === 'mushroom' && rng() < 0.4) kind = 'glowshroom';
     groundDecor.push({ x, y, kind, v: rng() });
   }
+  // Force the exact rare counts v4.5 established (6 goldflowers, 6
+  // glowshrooms) no matter how the rng sequence falls after the v4.7
+  // re-layout: convert extras down, top up from the base kind if short.
+  const forceRareCount = (kind, base, target) => {
+    let have = groundDecor.filter((d) => d.kind === kind).length;
+    for (const d of groundDecor) {
+      if (have <= target) break;
+      if (d.kind === kind) { d.kind = base; have -= 1; }
+    }
+    for (const d of groundDecor) {
+      if (have >= target) break;
+      if (d.kind === base) { d.kind = kind; have += 1; }
+    }
+  };
+  forceRareCount('goldflower', 'flower', 6);
+  forceRareCount('glowshroom', 'mushroom', 6);
   // Two big landmarks as visual anchors (static, no collision, no gameplay):
   // an ancient rune monolith (south-west) and a fallen giant trunk (east).
   const landmarks = [
     { kind: 'monolith', x: 150, y: 470 },
     { kind: 'giantlog', x: 1130, y: 430 },
   ];
-  // Cluster a few bushes and trees (same counts, positions only) so the
-  // forest reads as groves, not a uniform grid.
-  for (let i = 0; i < 2; i += 1) {
-    const c = bushes[i * 4];
-    const m = bushes[i * 4 + 2];
-    if (c && m) {
-      m.x = Math.max(MARGIN, Math.min(FIELD.width - MARGIN, c.x + (rng() - 0.5) * 70));
-      m.y = Math.max(96, Math.min(FIELD.height - MARGIN, c.y + (rng() - 0.5) * 60));
-      if (dist(m.x, m.y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) { m.x = c.x; m.y = c.y; }
-    }
-  }
-  for (let i = 0; i < 3; i += 1) {
-    const t = trees[10 + i];
-    if (t) {
-      t.x = Math.max(MARGIN, Math.min(FIELD.width - MARGIN, grove.x + (rng() - 0.5) * grove.rx * 1.2));
-      t.y = Math.max(96, Math.min(FIELD.height - MARGIN, grove.y + (rng() - 0.5) * grove.ry * 1.2));
-    }
-  }
-
   return {
     rng,
     time: 0,
