@@ -338,9 +338,9 @@ function drawGround(ctx, state, time) {
     ctx.ellipse(berryField.x + 40, berryField.y - 14, 70, 34, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Warm sun pool in the middle of the clearing.
+  // Warm sun pool in the middle of the clearing (v4.5: a touch warmer).
   const sun = ctx.createRadialGradient(640, 320, 40, 640, 320, 520);
-  sun.addColorStop(0, 'rgba(255,244,180,0.10)');
+  sun.addColorStop(0, 'rgba(255,244,180,0.13)');
   sun.addColorStop(1, 'rgba(255,244,180,0)');
   ctx.fillStyle = sun;
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
@@ -394,6 +394,19 @@ function drawGround(ctx, state, time) {
         circle(ctx, d.x + Math.cos(a) * 2.6, d.y + Math.sin(a) * 2.6, 1.8, c);
       }
       circle(ctx, d.x, d.y, 1.6, '#f57f17');
+    } else if (d.kind === 'goldflower') {
+      // v4.5 rare golden flower: bigger gold petals, bright core, sparkle.
+      ctx.save();
+      ctx.shadowColor = 'rgba(255,200,40,0.9)';
+      ctx.shadowBlur = 6;
+      for (let k = 0; k < 6; k += 1) {
+        const a = (k / 6) * Math.PI * 2;
+        circle(ctx, d.x + Math.cos(a) * 3.4, d.y + Math.sin(a) * 3.4, 2.4, '#ffd54f');
+      }
+      circle(ctx, d.x, d.y, 2.2, '#ff8f00');
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.fillRect(d.x - 4.5, d.y - 8, 1.4, 1.4);
     } else if (d.kind === 'pebble') {
       ctx.fillStyle = 'rgba(140,140,134,0.7)';
       ctx.beginPath();
@@ -402,6 +415,20 @@ function drawGround(ctx, state, time) {
       ctx.strokeStyle = 'rgba(60,60,56,0.5)';
       ctx.lineWidth = 1;
       ctx.stroke();
+    } else if (d.kind === 'glowshroom') {
+      // v4.5 rare glow mushroom: teal cap that shines at night (the glow
+      // halo itself is painted in the post-night pass, drawNightGlows).
+      ctx.save();
+      ctx.shadowColor = 'rgba(80,220,200,0.8)';
+      ctx.shadowBlur = 5;
+      ctx.fillStyle = '#4dd0c4';
+      ctx.beginPath();
+      ctx.arc(d.x, d.y - 2, 3.8, Math.PI, 0);
+      ctx.fill();
+      ctx.restore();
+      circle(ctx, d.x - 1.2, d.y - 4, 0.8, '#e0f7fa');
+      ctx.fillStyle = '#fff8e7';
+      ctx.fillRect(d.x - 1, d.y - 2, 2, 4);
     } else if (d.kind === 'mushroom') {
       ctx.fillStyle = '#ef5350';
       ctx.beginPath();
@@ -859,50 +886,73 @@ function drawCampProps(ctx, fire) {
  * No collision, no gameplay — pure scenery, drawn from state.landmarks. */
 function drawLandmark(ctx, lm) {
   if (lm.kind === 'monolith') {
-    groundShadow(ctx, lm.x + 6, lm.y + 4, 34, 9, 0.4);
-    // Ancient standing stone: tall slab, carved sun rune, cracks, moss.
-    const g = ctx.createLinearGradient(lm.x - 22, 0, lm.x + 22, 0);
-    g.addColorStop(0, '#6e7c88');
-    g.addColorStop(0.5, '#9aa7b1');
-    g.addColorStop(1, '#5d6b76');
+    groundShadow(ctx, lm.x + 6, lm.y + 4, 40, 10, 0.4);
+    // v4.5 GOLDEN OBELISK (Forager): tall saturated-gold slab with a
+    // pointed cap, a glowing crescent-moon + cross rune, gold trim bands
+    // and a stepped base. The landmark the eye lands on first.
+    const g = ctx.createLinearGradient(lm.x - 24, 0, lm.x + 24, 0);
+    g.addColorStop(0, '#e8890c');
+    g.addColorStop(0.28, '#ffd54f');
+    g.addColorStop(0.55, '#fff3c4');
+    g.addColorStop(0.8, '#ffc233');
+    g.addColorStop(1, '#c17900');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.moveTo(lm.x - 22, lm.y);
-    ctx.lineTo(lm.x - 20, lm.y - 96);
-    ctx.quadraticCurveTo(lm.x, lm.y - 116, lm.x + 20, lm.y - 96);
-    ctx.lineTo(lm.x + 22, lm.y);
+    ctx.moveTo(lm.x - 24, lm.y);
+    ctx.lineTo(lm.x - 22, lm.y - 92);
+    ctx.lineTo(lm.x, lm.y - 118);
+    ctx.lineTo(lm.x + 22, lm.y - 92);
+    ctx.lineTo(lm.x + 24, lm.y);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = 'rgba(14,24,14,0.65)';
+    ctx.strokeStyle = 'rgba(46,26,0,0.85)';
     ctx.lineWidth = 3;
     ctx.stroke();
-    // Carved rune: a sun circle + rays, faint gold.
-    ctx.strokeStyle = 'rgba(255,214,122,0.85)';
+    // Stepped base.
+    ctx.fillStyle = '#a86400';
+    ctx.fillRect(lm.x - 30, lm.y - 8, 60, 8);
+    ctx.strokeStyle = 'rgba(46,26,0,0.85)';
     ctx.lineWidth = 2;
+    ctx.strokeRect(lm.x - 30, lm.y - 8, 60, 8);
+    ctx.fillStyle = '#7c4a03';
+    ctx.fillRect(lm.x - 36, lm.y - 2, 72, 4);
+    // Gold trim bands.
+    ctx.fillStyle = 'rgba(255,243,196,0.9)';
+    ctx.fillRect(lm.x - 22, lm.y - 34, 44, 3);
+    ctx.fillRect(lm.x - 21, lm.y - 88, 42, 3);
+    // Glowing rune: crescent moon (two-arc path) above a cross, bright gold.
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,214,80,1)';
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = '#ffea8a';
     ctx.beginPath();
-    ctx.arc(lm.x, lm.y - 62, 9, 0, Math.PI * 2);
-    ctx.stroke();
-    for (let i = 0; i < 8; i += 1) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(lm.x + Math.cos(a) * 12, lm.y - 62 + Math.sin(a) * 12);
-      ctx.lineTo(lm.x + Math.cos(a) * 17, lm.y - 62 + Math.sin(a) * 17);
-      ctx.stroke();
-    }
-    // Cracks + moss at the base.
-    ctx.strokeStyle = 'rgba(30,40,44,0.6)';
+    ctx.arc(lm.x, lm.y - 62, 13, 0.9, Math.PI * 2 - 0.9, false);
+    ctx.arc(lm.x + 6, lm.y - 65, 11, Math.PI * 2 - 0.9, 0.9, false);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    // Cross below the moon.
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,214,80,1)';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#ffea8a';
+    ctx.fillRect(lm.x - 3, lm.y - 48, 6, 20);
+    ctx.fillRect(lm.x - 10, lm.y - 42, 20, 6);
+    ctx.restore();
+    // Faint cracks + moss at the base, kept subtle on the gold.
+    ctx.strokeStyle = 'rgba(90,50,0,0.5)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(lm.x - 8, lm.y - 20);
-    ctx.lineTo(lm.x - 2, lm.y - 44);
-    ctx.lineTo(lm.x - 10, lm.y - 58);
+    ctx.moveTo(lm.x - 12, lm.y - 12);
+    ctx.lineTo(lm.x - 6, lm.y - 30);
+    ctx.lineTo(lm.x - 14, lm.y - 44);
     ctx.stroke();
     ctx.fillStyle = 'rgba(90,140,70,0.7)';
     ctx.beginPath();
-    ctx.ellipse(lm.x - 14, lm.y - 6, 12, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(lm.x - 18, lm.y - 4, 10, 4, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(lm.x + 12, lm.y - 4, 10, 4, 0, 0, Math.PI * 2);
+    ctx.ellipse(lm.x + 16, lm.y - 3, 9, 4, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (lm.kind === 'giantlog') {
     groundShadow(ctx, lm.x + 6, lm.y + 8, 80, 10, 0.4);
@@ -944,13 +994,16 @@ function drawLandmark(ctx, lm) {
     ctx.beginPath();
     ctx.arc(lm.x + 78, lm.y - 1, 5, 0, Math.PI * 2);
     ctx.stroke();
-    // Moss + mushrooms on top.
+    // Moss + mushrooms on top (v4.5: two glowing teal mushrooms + clearer moss).
     ctx.fillStyle = 'rgba(90,140,70,0.75)';
     ctx.beginPath();
     ctx.ellipse(lm.x - 30, lm.y - 16, 16, 5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
     ctx.ellipse(lm.x + 20, lm.y - 17, 12, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(lm.x + 52, lm.y - 16, 14, 4, 0, 0, Math.PI * 2);
     ctx.fill();
     for (const [mx2, my2] of [[-44, -20], [8, -22]]) {
       ctx.fillStyle = '#ef5350';
@@ -959,6 +1012,19 @@ function drawLandmark(ctx, lm) {
       ctx.fill();
       ctx.fillStyle = '#fff8e7';
       ctx.fillRect(lm.x + mx2 - 1, lm.y + my2, 2, 5);
+    }
+    // Glowing teal mushrooms (their night halo is in drawNightGlows).
+    for (const [gx, gy] of [[-58, -21], [34, -22]]) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(80,220,200,0.9)';
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = '#4dd0c4';
+      ctx.beginPath();
+      ctx.arc(lm.x + gx, lm.y + gy, 4.5, Math.PI, 0);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#fff8e7';
+      ctx.fillRect(lm.x + gx - 1, lm.y + gy, 2, 5);
     }
   }
 }
@@ -977,7 +1043,7 @@ function drawCampfire(ctx, fire) {
     // flame breathes (height wobbles with the flicker) and embers keep
     // rising off it, so the fire feels alive instead of frozen.
     drawSpriteOutlined(ctx, fireImg, 'campfire', fire.x, fire.y + 4, 100 + flick);
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 8; i += 1) {
       const p = ((fire.flame * 0.7 + i * 0.23) % 1);
       const ex = fire.x + Math.sin(i * 9.3 + fire.flame * 2) * 8 * p;
       const ey = fire.y - 8 - p * 46;
@@ -1097,15 +1163,20 @@ function drawTrap(ctx, trap) {
 }
 
 /** The boss's nameplate: "PACK LEADER" in gold over a wide HP bar, drawn in
- * screen space so it stays readable whatever the sprite scale is. */
+ * screen space so it stays readable whatever the sprite scale is. v4.5:
+ * bigger text with a red-hot glow, so THE ALPHA reads as the threat. */
 function drawBossLabel(ctx, wolf) {
-  const w = 120;
+  const w = 140;
   const x = wolf.x - w / 2;
-  const y = wolf.y - 122;
+  const y = wolf.y - 128;
   ctx.textAlign = 'center';
-  ctx.font = 'bold 13px ' + FONT;
+  ctx.font = 'bold 16px ' + FONT;
+  ctx.save();
+  ctx.shadowColor = 'rgba(255,40,20,0.9)';
+  ctx.shadowBlur = 10;
   ctx.fillStyle = '#ffd54f';
-  ctx.fillText('PACK LEADER', wolf.x, y + 10);
+  ctx.fillText('PACK LEADER', wolf.x, y + 12);
+  ctx.restore();
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
   panel(ctx, x, y + 16, w, 9, 4);
   ctx.fill();
@@ -1147,11 +1218,37 @@ function drawWolf(ctx, wolf, time, playerX) {
   // Bears are drawn in code (brown, big) even when the wolf sprite loads.
   const wolfSprite = isBear ? null : spriteReady('wolf');
   if (wolfSprite) {
+    // v4.5: the boss carries a red aura so it reads as the threat.
+    if (isBoss) {
+      const ag = ctx.createRadialGradient(0, -8, 4, 0, -8, 58);
+      ag.addColorStop(0, 'rgba(255,45,20,0.30)');
+      ag.addColorStop(1, 'rgba(255,45,20,0)');
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.arc(0, -8, 58, 0, Math.PI * 2);
+      ctx.fill();
+    }
     groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.34);
     ctx.save();
     ctx.scale(-dir, 1); // sprite faces left; flip when hunting right
     drawSpriteOutlined(ctx, wolfSprite, 'wolf', 0, 10, 42);
     ctx.restore();
+    // v4.5: the boss's eye burns red — the sprite's head sits ~29px to the
+    // side it faces, ~17px above its feet (sprite faces left, eye on the
+    // left of the unflipped image).
+    if (isBoss) {
+      const ex = 29 * dir;
+      const ey = -17;
+      const eg = ctx.createRadialGradient(ex, ey, 0.5, ex, ey, 9);
+      eg.addColorStop(0, 'rgba(255,60,40,0.95)');
+      eg.addColorStop(1, 'rgba(255,60,40,0)');
+      ctx.fillStyle = eg;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 9, 0, Math.PI * 2);
+      ctx.fill();
+      circle(ctx, ex, ey, 3, '#ff3d00');
+      circle(ctx, ex + 1, ey - 1, 1.1, '#ffffff');
+    }
     if (flash) {
       ctx.globalAlpha = 0.45;
       ctx.fillStyle = '#ffffff';
@@ -1165,6 +1262,16 @@ function drawWolf(ctx, wolf, time, playerX) {
     return;
   }
   ctx.scale(dir, 1);
+  // v4.5: red boss aura (same as the sprite path).
+  if (isBoss) {
+    const ag = ctx.createRadialGradient(0, -8, 4, 0, -8, 58);
+    ag.addColorStop(0, 'rgba(255,45,20,0.30)');
+    ag.addColorStop(1, 'rgba(255,45,20,0)');
+    ctx.fillStyle = ag;
+    ctx.beginPath();
+    ctx.arc(0, -8, 58, 0, Math.PI * 2);
+    ctx.fill();
+  }
   groundShadow(ctx, 0, 12 - bob * 0.4, 22, 6, 0.34);
   const body = flash ? '#eceff1' : isBoss ? '#3d2b2b' : isBear ? '#6d4c41' : wolf.type === 'leader' ? '#455a64' : '#5d6b7a';
   const dark = flash ? '#eceff1' : isBoss ? '#241414' : isBear ? '#4e342e' : wolf.type === 'leader' ? '#263238' : '#37474f';
@@ -1493,11 +1600,11 @@ function drawPlayer(ctx, player, time, hasTorch) {
   ctx.restore();
   } // else: code-drawn body (fallback when the sprite has not loaded)
   drawWeapon(ctx, player, y);
-  // Held torch: little flame + glow in the off hand.
+  // Held torch: little flame + glow in the off hand (v4.5: warmer, bigger).
   if (hasTorch) {
     const tx = x - player.facing * 13;
     const ty = y - 8;
-    glow(ctx, tx, ty - 4, 16, 'rgba(255,170,60,A)', 0.35);
+    glow(ctx, tx, ty - 4, 24, 'rgba(255,170,60,A)', 0.5);
     ctx.fillStyle = '#ff9800';
     ctx.beginPath();
     ctx.moveTo(tx - 3, ty);
@@ -1568,6 +1675,10 @@ function drawNight(ctx, state, time) {
   for (const fire of state.campfires) {
     if (fire.lit) hole(fire.x, fire.y - 10, CAMPFIRE_GLOW_RADIUS + Math.sin(fire.flame * 7) * 8);
   }
+  // v4.5: the golden obelisk lights its own patch of night.
+  for (const lm of state.landmarks || []) {
+    if (lm.kind === 'monolith') hole(lm.x, lm.y - 55, 150);
+  }
   hole(state.player.x, state.player.y - 10, state.inv.torch > 0 ? TORCH_LIGHT_RADIUS : PLAYER_LIGHT_RADIUS);
   ctx.restore();
   // Moon disc on top of the dark.
@@ -1604,18 +1715,110 @@ function drawNight(ctx, state, time) {
   ctx.globalCompositeOperation = 'lighter';
   for (const fire of state.campfires) {
     if (!fire.lit) continue;
-    const g = ctx.createRadialGradient(fire.x, fire.y - 10, 10, fire.x, fire.y - 10, 170);
-    g.addColorStop(0, 'rgba(255,150,40,0.22)');
+    const g = ctx.createRadialGradient(fire.x, fire.y - 10, 10, fire.x, fire.y - 10, 200);
+    g.addColorStop(0, 'rgba(255,150,40,0.30)');
     g.addColorStop(1, 'rgba(255,150,40,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(fire.x, fire.y - 10, 170, 0, Math.PI * 2);
+    ctx.arc(fire.x, fire.y - 10, 200, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
   // Re-draw the flames on top of the dark so the fire itself stays bright.
   for (const fire of state.campfires) {
     if (fire.lit) drawCampfire(ctx, fire);
+  }
+  ctx.restore();
+}
+
+/** v4.5 fog of war (visual only): the ground far from the player fades into
+ * dusk, so the lit clearing around the hero reads as the safe zone. The
+ * landmark glows are painted AFTER this pass, so the golden obelisk and the
+ * glowing log still shine through the dark. */
+function drawFog(ctx, state) {
+  const px = state.player.x;
+  const py = state.player.y - 10;
+  const g = ctx.createRadialGradient(px, py, 300, px, py, 720);
+  g.addColorStop(0, 'rgba(6,10,26,0)');
+  g.addColorStop(0.55, 'rgba(6,10,26,0.10)');
+  g.addColorStop(1, 'rgba(6,10,26,0.26)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+}
+
+/** v4.5 post-night glows: painted after the night overlay (and the fog), so
+ * they stay bright in the dark. Pure function of state + time. */
+function drawNightGlows(ctx, state, time) {
+  const night = state.nightAlpha || 0;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const lm of state.landmarks || []) {
+    if (lm.kind === 'monolith') {
+      // Warm halo around the golden obelisk, stronger at night.
+      const ha = 0.16 + night * 0.28;
+      const hg = ctx.createRadialGradient(lm.x, lm.y - 55, 8, lm.x, lm.y - 55, 130);
+      hg.addColorStop(0, `rgba(255,190,60,${ha})`);
+      hg.addColorStop(1, 'rgba(255,190,60,0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y - 55, 130, 0, Math.PI * 2);
+      ctx.fill();
+      // Light beam shooting up from the obelisk at night.
+      if (night > 0.25) {
+        const bg = ctx.createLinearGradient(0, lm.y - 110, 0, 0);
+        bg.addColorStop(0, `rgba(255,210,90,${0.30 * night})`);
+        bg.addColorStop(1, 'rgba(255,210,90,0)');
+        ctx.fillStyle = bg;
+        ctx.fillRect(lm.x - 13, 0, 26, lm.y - 110);
+        const bg2 = ctx.createLinearGradient(0, lm.y - 110, 0, 0);
+        bg2.addColorStop(0, `rgba(255,210,90,${0.14 * night})`);
+        bg2.addColorStop(1, 'rgba(255,210,90,0)');
+        ctx.fillStyle = bg2;
+        ctx.fillRect(lm.x - 30, 0, 60, lm.y - 110);
+      }
+      // Drifting gold sparkles around the obelisk, day and night.
+      for (let i = 0; i < 7; i += 1) {
+        const sx = lm.x + Math.sin(time * 0.6 + i * 2.1) * 34;
+        const sy = lm.y - 20 - ((time * 14 + i * 37) % 115);
+        const sa = 0.35 + 0.5 * Math.abs(Math.sin(time * 2 + i * 1.3));
+        const sg = ctx.createRadialGradient(sx, sy, 0.5, sx, sy, 6);
+        sg.addColorStop(0, `rgba(255,225,130,${sa})`);
+        sg.addColorStop(1, 'rgba(255,225,130,0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (lm.kind === 'giantlog') {
+      // Fireflies orbiting the fallen trunk at night.
+      if (night > 0.25) {
+        for (let i = 0; i < 4; i += 1) {
+          const fx = lm.x + Math.sin(time * 0.5 + i * 1.9) * 70;
+          const fy = lm.y - 8 + Math.cos(time * 0.7 + i * 2.4) * 16;
+          const fa = 0.3 + 0.5 * Math.abs(Math.sin(time * 1.6 + i * 2.2));
+          const fg = ctx.createRadialGradient(fx, fy, 0.5, fx, fy, 6);
+          fg.addColorStop(0, `rgba(190,255,130,${fa})`);
+          fg.addColorStop(1, 'rgba(190,255,130,0)');
+          ctx.fillStyle = fg;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
+  // Glow-mushroom halos at night.
+  if (night > 0.2) {
+    for (const d of state.groundDecor || []) {
+      if (d.kind !== 'glowshroom') continue;
+      const gg = ctx.createRadialGradient(d.x, d.y - 2, 0.5, d.x, d.y - 2, 12);
+      gg.addColorStop(0, `rgba(90,230,210,${0.5 * night})`);
+      gg.addColorStop(1, 'rgba(90,230,210,0)');
+      ctx.fillStyle = gg;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y - 2, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -2052,10 +2255,10 @@ function drawTitle(ctx, state, time) {
   }
   ctx.globalAlpha = 1;
   ctx.textAlign = 'center';
-  // Big glowing gold title.
+  // Big glowing gold title (v4.5: stronger glow + drifting gold sparkles).
   ctx.save();
-  ctx.shadowColor = 'rgba(255,140,0,0.85)';
-  ctx.shadowBlur = 32;
+  ctx.shadowColor = 'rgba(255,140,0,0.95)';
+  ctx.shadowBlur = 48;
   const tg = ctx.createLinearGradient(0, 150, 0, 225);
   tg.addColorStop(0, '#fff3c4');
   tg.addColorStop(0.55, '#ffc233');
@@ -2064,6 +2267,21 @@ function drawTitle(ctx, state, time) {
   ctx.font = 'bold 76px ' + FONT;
   ctx.fillText('EMBERWOOD', FIELD.width / 2, 215);
   ctx.restore();
+  for (let i = 0; i < 12; i += 1) {
+    const sx = FIELD.width / 2 + Math.sin(time * 0.7 + i * 2.4) * (180 + (i % 3) * 90);
+    const sy = 130 + ((time * 22 + i * 53) % 130);
+    const sa = 0.3 + 0.55 * Math.abs(Math.sin(time * 2.2 + i * 1.7));
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const sg = ctx.createRadialGradient(sx, sy, 0.5, sx, sy, 6);
+    sg.addColorStop(0, `rgba(255,220,120,${sa})`);
+    sg.addColorStop(1, 'rgba(255,220,120,0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.fillStyle = '#fff8e7';
   ctx.font = 'bold 26px ' + FONT;
   ctx.fillText('Survive 5 Nights', FIELD.width / 2, 256);
@@ -2246,13 +2464,13 @@ export function createRenderer(canvas) {
       for (const bush of state.bushes) drawBush(ctx, bush, time);
       for (const rock of state.rocks) drawRock(ctx, rock);
       for (const fire of state.campfires) {
-        // Glow halo under the fire, before the flame itself.
-        const g = ctx.createRadialGradient(fire.x, fire.y - 8, 6, fire.x, fire.y - 8, 100);
-        g.addColorStop(0, 'rgba(255,170,60,0.35)');
+        // Glow halo under the fire, before the flame itself (v4.5: stronger).
+        const g = ctx.createRadialGradient(fire.x, fire.y - 8, 6, fire.x, fire.y - 8, 130);
+        g.addColorStop(0, 'rgba(255,170,60,0.5)');
         g.addColorStop(1, 'rgba(255,170,60,0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(fire.x, fire.y - 8, 100, 0, Math.PI * 2);
+        ctx.arc(fire.x, fire.y - 8, 130, 0, Math.PI * 2);
         ctx.fill();
       }
       for (const wall of state.walls) drawWall(ctx, wall);
@@ -2270,6 +2488,11 @@ export function createRenderer(canvas) {
       // Butterflies drift over the clearing in daylight.
       drawButterflies(ctx, state, time);
       drawNight(ctx, state, time);
+      // v4.5 fog of war (gameplay screens only — the title keeps the full
+      // bright map), then the landmark glows on top so the obelisk beam,
+      // sparkles and glow-mushrooms shine through the dark.
+      if (screen !== SCREEN_TITLE) drawFog(ctx, state);
+      drawNightGlows(ctx, state, time);
       // Characters stay readable at night: paint the player and wolves once
       // more on top of the dark, so the threat and the hero never vanish.
       for (const actor of actors) actor.draw();
