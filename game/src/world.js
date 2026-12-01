@@ -55,6 +55,33 @@ function dist(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
 }
 
+/** Visual-radius rules (v5.0): spacing is computed from what render.js
+ * actually draws, so canopies can no longer merge into one blob.
+ * Replicates the painter's hash + scale: pine canopy ~24*scale, oak
+ * ~38*scale; rock sprite half-width 0.8*size (max 22); bush ~28. */
+function hash01(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+function isPineAt(x, y, pineFlag) {
+  return Boolean(pineFlag) || hash01(x * 0.73 + y * 0.31) < 0.38;
+}
+function treeRadius(x, y, pineFlag) {
+  const scale = 0.85 + hash01(x * 0.37 + y * 0.11) * 0.35;
+  return (isPineAt(x, y, pineFlag) ? 24 : 38) * scale;
+}
+const ROCK_R_MAX = 22;
+const BUSH_R = 25; // effective visual radius: sprite is 56 wide but the
+// leafy mass is narrower; two bushes 50px apart still read as two blobs
+// thanks to their dark outlines.
+/** Visual radius of an already-placed node (tree/rock/bush). */
+function nodeRadius(n) {
+  if (n.kind === 'tree') return treeRadius(n.x, n.y, n.pine);
+  if (n.kind === 'rock') return 0.8 * (n.size || 28);
+  if (n.kind === 'bush') return BUSH_R;
+  return 20;
+}
+
 function scatter(rng, count, minGap, avoid) {
   const placed = [];
   let guard = 0;
@@ -63,6 +90,8 @@ function scatter(rng, count, minGap, avoid) {
     const x = MARGIN + rng() * (FIELD.width - MARGIN * 2);
     const y = 96 + rng() * (FIELD.height - 96 - MARGIN);
     if (dist(x, y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) continue;
+    if (nearPath(x, y, 48)) continue;
+    if (((x - 1060) / 105) ** 2 + ((y - 195) / 62) ** 2 <= 1) continue;
     if (avoid && avoid.some((p) => dist(x, y, p.x, p.y) < minGap)) continue;
     if (placed.some((p) => dist(x, y, p.x, p.y) < minGap)) continue;
     placed.push({ x, y });
@@ -71,27 +100,38 @@ function scatter(rng, count, minGap, avoid) {
 }
 
 /** Place `count` points clustered around the given ellipse centers
- * (groves), with the same spawn-clear / path-corridor / min-gap rules as
- * scatter, plus a keep-out around the pond so no trunk stands in water. */
-function clusterScatter(rng, count, centers, minGap, avoid) {
+ * (groves), with the same spawn-clear / path-corridor rules as scatter,
+ * plus a keep-out around the pond so no trunk stands in water.
+ * Spacing is radius-based (v5.0): a candidate at (x, y) with visual radius
+ * candRadius(x, y) must sit at least candRadius + otherRadius + pad away
+ * from every other node, so canopies and boulders never touch.
+ * If the strict pad cannot fit all `count` points (random sampling jams
+ * at high density), later phases relax the pad by 2px at a time — never
+ * below 0, so radii still never overlap, they just breathe less. */
+function clusterScatter(rng, count, centers, candRadius, pad, avoid) {
   const placed = [];
-  let guard = 0;
-  while (placed.length < count && guard < count * 400) {
-    guard += 1;
-    const c = centers[Math.floor(rng() * centers.length)];
-    const a = rng() * Math.PI * 2;
-    const r = Math.sqrt(rng());
-    const x = c.x + Math.cos(a) * r * c.rx;
-    const y = c.y + Math.sin(a) * r * c.ry;
-    if (x < MARGIN || x > FIELD.width - MARGIN) continue;
-    if (y < 96 || y > FIELD.height - MARGIN) continue;
-    if (dist(x, y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) continue;
-    if (nearPath(x, y, 48)) continue;
-    // Keep trunks out of the pond (north-east, 1060/195, rx 95 ry 52).
-    if (((x - 1060) / 105) ** 2 + ((y - 195) / 62) ** 2 <= 1) continue;
-    if (avoid && avoid.some((p) => dist(x, y, p.x, p.y) < minGap)) continue;
-    if (placed.some((p) => dist(x, y, p.x, p.y) < minGap)) continue;
-    placed.push({ x, y });
+  const phases = [...new Set([pad, Math.max(0, pad - 2), Math.max(0, pad - 4)])];
+  for (const ph of phases) {
+    let guard = 0;
+    while (placed.length < count && guard < count * 1500) {
+      guard += 1;
+      const c = centers[Math.floor(rng() * centers.length)];
+      const a = rng() * Math.PI * 2;
+      const r = Math.sqrt(rng());
+      const x = c.x + Math.cos(a) * r * c.rx;
+      const y = c.y + Math.sin(a) * r * c.ry;
+      if (x < MARGIN || x > FIELD.width - MARGIN) continue;
+      if (y < 96 || y > FIELD.height - MARGIN) continue;
+      if (dist(x, y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) continue;
+      if (nearPath(x, y, 48)) continue;
+      // Keep trunks out of the pond (north-east, 1060/195, rx 95 ry 52).
+      if (((x - 1060) / 105) ** 2 + ((y - 195) / 62) ** 2 <= 1) continue;
+      const cr = candRadius(x, y);
+      if (avoid && avoid.some((p) => dist(x, y, p.x, p.y) < cr + nodeRadius(p) + ph)) continue;
+      if (placed.some((p) => dist(x, y, p.x, p.y) < cr + p.r + ph)) continue;
+      placed.push({ x, y, r: cr });
+    }
+    if (placed.length >= count) break;
   }
   return placed;
 }
@@ -108,31 +148,34 @@ export function createWorld(rng) {
       flower: rng() < 0.06,
     });
   }
-  // v4.7 structured layout: trees grow in 3 groves (pine grove north-west,
+  // v5.0 spaced layout: trees grow in 3 groves (pine grove north-west,
   // a second grove north-centre, a third south-centre), rocks sit in 2
   // clusters, bushes hug the berry field and the south grove — with an open
-  // clearing around spawn and worn trails kept free of nodes.
-  const groveA = clusterScatter(rng, 10, [{ x: 185, y: 205, rx: 150, ry: 95 }], 55).map((p) => ({
-    ...p, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: rng() * Math.PI * 2, pine: true,
+  // clearing around spawn and worn trails kept free of nodes. Every node
+  // keeps its own breathing room (canopy radius + neighbour radius + pad),
+  // so no two canopies or boulders ever touch or merge into a blob.
+  const treeGap = (pineFlag) => (x, y) => treeRadius(x, y, pineFlag);
+  const groveA = clusterScatter(rng, 10, [{ x: 185, y: 205, rx: 175, ry: 110 }], treeGap(true), 4).map(({ x, y }) => ({
+    x, y, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: rng() * Math.PI * 2, pine: true,
   }));
-  const groveB = clusterScatter(rng, 9, [{ x: 830, y: 165, rx: 130, ry: 75 }], 50, groveA).map((p) => ({
-    ...p, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: rng() * Math.PI * 2,
+  const groveB = clusterScatter(rng, 9, [{ x: 830, y: 165, rx: 160, ry: 95 }], treeGap(undefined), 4, groveA).map(({ x, y }) => ({
+    x, y, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: rng() * Math.PI * 2,
   }));
-  const groveC = clusterScatter(rng, 7, [{ x: 690, y: 615, rx: 130, ry: 60 }], 55, [...groveA, ...groveB]).map((p) => ({
-    ...p, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: rng() * Math.PI * 2,
+  const groveC = clusterScatter(rng, 7, [{ x: 690, y: 615, rx: 155, ry: 80 }], treeGap(undefined), 4, [...groveA, ...groveB]).map(({ x, y }) => ({
+    x, y, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: rng() * Math.PI * 2,
   }));
   const trees = [...groveA, ...groveB, ...groveC];
   const rocks = [
-    ...clusterScatter(rng, 8, [{ x: 1060, y: 565, rx: 130, ry: 70 }], 52, trees),
-    ...clusterScatter(rng, 6, [{ x: 330, y: 145, rx: 130, ry: 55 }], 48, trees),
-  ].map((p) => ({
-    ...p, kind: 'rock', hits: ROCK.hits, maxHits: ROCK.hits, size: 16 + rng() * 12,
+    ...clusterScatter(rng, 8, [{ x: 1060, y: 565, rx: 150, ry: 85 }], () => ROCK_R_MAX, 6, trees),
+    ...clusterScatter(rng, 6, [{ x: 330, y: 145, rx: 150, ry: 70 }], () => ROCK_R_MAX, 6, trees),
+  ].map(({ x, y }) => ({
+    x, y, kind: 'rock', hits: ROCK.hits, maxHits: ROCK.hits, size: 16 + rng() * 12,
   }));
   const bushes = [
-    ...clusterScatter(rng, 7, [{ x: 195, y: 565, rx: 150, ry: 70 }], 50, [...trees, ...rocks]),
-    ...clusterScatter(rng, 5, [{ x: 540, y: 615, rx: 120, ry: 60 }], 46, [...trees, ...rocks]),
-  ].map((p) => ({
-    ...p, kind: 'bush', hits: BUSH.hits, maxHits: BUSH.hits, berries: 5 + randomInt(rng, 0, 3),
+    ...clusterScatter(rng, 7, [{ x: 195, y: 565, rx: 175, ry: 85 }], () => BUSH_R, 0, [...trees, ...rocks]),
+    ...clusterScatter(rng, 5, [{ x: 540, y: 615, rx: 140, ry: 75 }], () => BUSH_R, 0, [...trees, ...rocks]),
+  ].map(({ x, y }) => ({
+    x, y, kind: 'bush', hits: BUSH.hits, maxHits: BUSH.hits, berries: 5 + randomInt(rng, 0, 3),
   }));
   // Fiber tufts grow at the foot of trees and bushes, not out in the open.
   const tufts = [];
@@ -166,34 +209,46 @@ export function createWorld(rng) {
   const rocky = { x: 1060, y: 565, rx: 155, ry: 92 };
   const berryField = { x: 195, y: 565, rx: 175, ry: 92 };
   // Biome extras keep off the trails and the spawn clearing too (v4.7:
-  // a berry bush was sitting on the obelisk trail).
-  const placeInZone = (zone, sx, sy) => {
-    for (let tries = 0; tries < 60; tries += 1) {
-      const x = zone.x + (rng() - 0.5) * zone.rx * sx;
-      const y = zone.y + (rng() - 0.5) * zone.ry * sy;
-      if (dist(x, y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) continue;
-      if (nearPath(x, y, 48)) continue;
-      if (((x - 1060) / 105) ** 2 + ((y - 195) / 62) ** 2 <= 1) continue;
-      return { x, y };
+  // a berry bush was sitting on the obelisk trail). v5.0: they also keep
+  // the same radius-based breathing room as the clusters — and return null
+  // instead of falling back to the zone centre (which could sit on top of
+  // another node) when no spaced spot is found.
+  const placeInZone = (zone, sx, sy, avoid, candRadius, pad) => {
+    for (const ph of [...new Set([pad, Math.max(0, pad - 2)])]) {
+      for (let tries = 0; tries < 600; tries += 1) {
+        const x = zone.x + (rng() - 0.5) * zone.rx * sx;
+        const y = zone.y + (rng() - 0.5) * zone.ry * sy;
+        if (dist(x, y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) continue;
+        if (nearPath(x, y, 48)) continue;
+        if (((x - 1060) / 105) ** 2 + ((y - 195) / 62) ** 2 <= 1) continue;
+        if (avoid && avoid.some((n) => dist(x, y, n.x, n.y) < candRadius(x, y) + nodeRadius(n) + ph)) continue;
+        return { x, y };
+      }
     }
-    return { x: zone.x, y: zone.y };
+    return null;
   };
   for (let i = 0; i < 5; i += 1) {
+    const spot = placeInZone(grove, 1.6, 1.5, [...trees, ...rocks, ...bushes], (x, y) => treeRadius(x, y, true), 4);
+    if (!spot) continue;
     trees.push({
-      ...placeInZone(grove, 1.5, 1.4),
+      ...spot,
       kind: 'tree', hits: TREE.hits, maxHits: TREE.hits,
       sway: rng() * Math.PI * 2, pine: true,
     });
   }
   for (let i = 0; i < 6; i += 1) {
+    const spot = placeInZone(rocky, 1.8, 1.7, [...trees, ...rocks, ...bushes], () => ROCK_R_MAX, 6);
+    if (!spot) continue;
     rocks.push({
-      ...placeInZone(rocky, 1.5, 1.4),
+      ...spot,
       kind: 'rock', hits: ROCK.hits, maxHits: ROCK.hits, size: 16 + rng() * 12,
     });
   }
   for (let i = 0; i < 6; i += 1) {
+    const spot = placeInZone(berryField, 1.8, 1.6, [...trees, ...rocks, ...bushes], () => BUSH_R, 0);
+    if (!spot) continue;
     bushes.push({
-      ...placeInZone(berryField, 1.5, 1.4),
+      ...spot,
       kind: 'bush', hits: BUSH.hits, maxHits: BUSH.hits, berries: 5 + randomInt(rng, 0, 3),
     });
   }
@@ -778,10 +833,30 @@ function spawnWolves(state) {
 }
 
 function dawn(state) {
-  // Fresh sprouts each morning keep the loop going.
+  // Fresh sprouts each morning keep the loop going. v5.0: sprouts keep
+  // the same radius-based breathing room as the initial layout (and stay
+  // off the trails / pond), so a regrown tree never lands on another node.
+  // (A flat min-gap cannot work here: an oak canopy reaches 46px, so a
+  // sprout 62px from its trunk would still sit under its crown.)
+  const sproutSpot = (kind) => {
+    const candR = kind === 'tree' ? (x, y) => treeRadius(x, y, undefined) : kind === 'bush' ? () => BUSH_R : () => 24; // fiber: 24 + 20 (tuft node radius) = 44, same as initial tufts
+    const pad = kind === 'tree' ? 4 : 0;
+    for (let tries = 0; tries < 400; tries += 1) {
+      const x = MARGIN + state.rng() * (FIELD.width - MARGIN * 2);
+      const y = 96 + state.rng() * (FIELD.height - 96 - MARGIN);
+      if (dist(x, y, SPAWN.x, SPAWN.y) < CLEAR_RADIUS) continue;
+      if (nearPath(x, y, 48)) continue;
+      if (((x - 1060) / 105) ** 2 + ((y - 195) / 62) ** 2 <= 1) continue;
+      const nodes = [...state.trees, ...state.rocks, ...state.bushes, ...state.tufts];
+      if (nodes.some((n) => dist(x, y, n.x, n.y) < candR(x, y) + nodeRadius(n) + pad)) continue;
+      return { x, y };
+    }
+    return null;
+  };
   const sprout = (kind) => {
-    const spots = scatter(state.rng, 3, 60);
-    for (const s of spots) {
+    for (let i = 0; i < 3; i += 1) {
+      const s = sproutSpot(kind);
+      if (!s) continue;
       if (kind === 'tree') state.trees.push({ ...s, kind: 'tree', hits: TREE.hits, maxHits: TREE.hits, sway: state.rng() * 6 });
       if (kind === 'bush') state.bushes.push({ ...s, kind: 'bush', hits: BUSH.hits, maxHits: BUSH.hits, berries: 5 });
       if (kind === 'fiber') state.tufts.push({ ...s, kind: 'fiber', hits: FIBER_TUFT.hits, maxHits: FIBER_TUFT.hits });
