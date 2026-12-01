@@ -3,7 +3,7 @@
 // state directly for the title), paints twice, and sets window.__shotReady so
 // a screenshot tool knows the frame is final. Same seed, same frame.
 
-import { FIRST_DAY_SECONDS, NIGHT_SECONDS, STEP } from './config.js';
+import { DAY_SECONDS, FIRST_DAY_SECONDS, NIGHT_SECONDS, STEP } from './config.js';
 import { createWorld, updateWorld } from './world.js';
 import { SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN, spritesReady } from './render.js';
 
@@ -40,9 +40,19 @@ function placeWallRow(state, x, y, count) {
   }
 }
 
-function placeWolf(state, x, y) {
+function placeWolf(state, x, y, type = 'aggressive') {
   state.wolves.push({
-    x, y, hp: 3, flash: 0, kx: 0, ky: 0, attackTimer: 0, phase: 1.2, howled: true,
+    kind: 'wolf', type, x, y, hp: 3, maxHp: 3, flash: 0, kx: 0, ky: 0,
+    attackTimer: 0, phase: 1.2, howled: true, lungeT: 2, lunging: 0, fleeT: 0,
+    slideT: 0, summoned: false, bold: false,
+  });
+}
+
+function placeBear(state, x, y) {
+  state.wolves.push({
+    kind: 'bear', type: 'bear', x, y, hp: 12, maxHp: 12, flash: 0, kx: 0, ky: 0,
+    attackTimer: 0, phase: 1.2, howled: true, lungeT: 0, lunging: 0, fleeT: 0,
+    slideT: 0, summoned: false, bold: true,
   });
 }
 
@@ -57,40 +67,61 @@ export function stageShot(name, rng, render) {
   let screen = SCREEN_PLAY;
 
   if (name === 'cover') {
-    // DAY action: player mid-chop beside a tree, lit campfire + wall built,
-    // a wolf prowling at the right edge, full HUD.
+    // DAY combat: hero with a wooden sword mid-swing at a wolf closing in,
+    // lit campfire + wall built, pond and pine grove framing the scene.
     fastForward(state, 18);
     giveStarterKit(state);
+    state.inv.wood = 14;
+    state.inv.stone = 9;
+    state.inv.sword = 1;
+    state.player.weapon = 'sword';
     state.player.x = 520;
     state.player.y = 400;
-    state.player.facing = -1;
-    state.player.faceY = -0.2;
-    state.player.swingTimer = 0.2;
+    state.player.facing = 1;
+    state.player.faceY = -0.1;
+    state.player.swingTimer = 0.35;
     state.player.swingActive = true;
-    state.player.swingAngle = -2.4;
+    state.player.swingAngle = -0.11;
     const tree = state.trees[0];
     if (tree) { tree.x = 470; tree.y = 372; tree.hits = 2; }
     placeCamp(state, 700, 430);
     placeWallRow(state, 780, 470, 3);
-    placeWolf(state, 1090, 300);
-    state.message = 'Day 1 — chop wood, build before dark!';
+    placeWolf(state, 612, 388, 'aggressive');
+    placeWolf(state, 1090, 300, 'scout');
+    state.floats.push({ x: 612, y: 350, text: '-2', color: '#ff5252', life: 1.0 });
+    state.message = 'Day 1 — sword ready, a wolf is closing in!';
     state.messageTimer = 10;
   } else if (name === 'night') {
-    // NIGHT: campfire and torch glow, wolves waiting outside the light.
-    fastForward(state, FIRST_DAY_SECONDS + 12);
+    // NIGHT 3: sword in hand, torch lit, a bear + wolves in the firelight,
+    // damage numbers in the air — combat is the focal point.
+    fastForward(state, FIRST_DAY_SECONDS + NIGHT_SECONDS + DAY_SECONDS + NIGHT_SECONDS + 10);
     giveStarterKit(state);
+    state.day = 3;
+    state.over = false;
+    state.nightAlpha = 1;
+    state.cold = false; // staged beside the fire (and holding a torch): not cold
+    state.inv.wood = 14;
+    state.inv.stone = 9;
+    state.inv.sword = 1;
+    state.player.weapon = 'sword';
     state.player.x = 620;
     state.player.y = 400;
     state.inv.torch = 2;
+    state.nightComp = { wolves: 8, bears: 1 };
     placeCamp(state, 700, 430);
     placeWallRow(state, 780, 470, 3);
     state.wolves = [];
-    placeWolf(state, 480, 260);
-    placeWolf(state, 940, 560);
-    placeWolf(state, 1080, 320);
-    state.hearts = 4;
+    placeBear(state, 880, 300);
+    placeWolf(state, 480, 260, 'scout');
+    placeWolf(state, 940, 560, 'aggressive');
+    placeWolf(state, 1080, 320, 'aggressive');
+    state.wolves[1].hp = 2;
+    state.wolves[1].flash = 0.2;
+    state.floats.push({ x: 940, y: 520, text: '-2', color: '#ff5252', life: 1.0 });
+    state.floats.push({ x: 880, y: 250, text: '-2', color: '#ff5252', life: 0.9 });
+    state.hp = 80;
     state.hunger = 55;
-    state.message = 'Night 1 — stay in the light!';
+    state.message = 'Night 3 — 8 wolves + 1 bear are hunting!';
     state.messageTimer = 10;
   } else if (name === 'build') {
     // Build menu open over a lived-in day camp, with enough for every recipe.
@@ -103,7 +134,7 @@ export function stageShot(name, rng, render) {
     placeCamp(state, 700, 430);
     placeWallRow(state, 780, 470, 2);
     state.buildOpen = true;
-    state.buildSelected = 0;
+    state.buildSelected = 1;
     state.message = '';
     state.messageTimer = 0;
   } else if (name === 'title') {
