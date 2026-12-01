@@ -25,7 +25,41 @@ export const PLAYER = {
   invulnerable: 1.4,
 };
 
+/** Weapons: damage per hit, reach, swing cooldown, arc width, knockback. */
+export const WEAPONS = {
+  axe: { name: 'Axe', icon: '🪓', damage: 1, range: 72, cooldown: 0.34, arc: 1.9, knock: 260 },
+  sword: { name: 'Wooden Sword', icon: '🗡️', damage: 2, range: 86, cooldown: 0.5, arc: 2.2, knock: 330 },
+  spear: { name: 'Stone Spear', icon: '🔱', damage: 2, range: 112, cooldown: 0.5, arc: 1.1, knock: 420 },
+};
+export const WEAPON_ORDER = ['axe', 'sword', 'spear'];
+
+/** The bear: big, slow, hits for 2 hearts, ignores firelight fear. */
+export const BEAR = {
+  hp: 12,
+  speed: 74,
+  attackDamage: 2,
+  attackCooldown: 1.6,
+  attackRange: 46,
+};
+
+/** Night composition: wolves + bears per night, and how many bold wolves. */
+export const NIGHT_COMP = {
+  1: { wolves: 3, bears: 0, bold: 0 },
+  2: { wolves: 5, bears: 0, bold: 1 },
+  3: { wolves: 8, bears: 1, bold: 1 },
+  4: { wolves: 10, bears: 1, bold: 1 },
+  5: { wolves: 12, bears: 2, bold: 1 },
+};
+
 export const HEARTS_MAX = 5;
+/** Health is 100 HP: one heart = 20 HP. Hunger is a separate 0-100 bar. */
+export const HP_MAX = 100;
+export const HP_PER_HEART = 20;
+/** Cold: HP lost per second at night while far from any fire (and no torch). */
+export const COLD_DRAIN = 1;
+/** Well-fed: HP regained per second while hunger is above this percent. */
+export const WELLFED_THRESHOLD = 80;
+export const WELLFED_REGEN = 1;
 export const HUNGER_MAX = 100;
 /** Hunger drained per second: slow by day, faster at night, worse when sprinting is not a thing. */
 export const HUNGER_DRAIN_DAY = 0.38;
@@ -58,6 +92,8 @@ export const WOLF = {
 /** Crafting recipes. A cooked meal can only be made beside a lit campfire. */
 export const RECIPES = [
   { id: 'campfire', name: 'Campfire', cost: { wood: 5, stone: 3 }, needsFire: false, desc: 'Light + safety. Heals you nearby.' },
+  { id: 'sword', name: 'Wooden Sword', cost: { wood: 3, stone: 2 }, needsFire: false, desc: '2 damage. Slay wolves up close.' },
+  { id: 'spear', name: 'Stone Spear', cost: { wood: 2, stone: 3 }, needsFire: false, desc: '2 damage, long reach, slow swing.' },
   { id: 'torch', name: 'Torch', cost: { wood: 2, fiber: 1 }, needsFire: false, desc: 'Carried light. Wolves keep their distance.' },
   { id: 'wall', name: 'Wooden Wall', cost: { wood: 4 }, needsFire: false, desc: 'Blocks wolves. Place it in front of you.' },
   { id: 'meal', name: 'Cooked Meal', cost: { berries: 2 }, needsFire: true, desc: 'Restores 35 hunger. Needs a campfire.' },
@@ -105,6 +141,11 @@ export const PALETTE = {
   wolf: '#5d6b7a',
   wolfDark: '#37474f',
   wolfEye: '#ff5252',
+  bear: '#6d4c41',
+  bearDark: '#4e342e',
+  sword: '#cfd8dc',
+  swordEdge: '#eceff1',
+  spearTip: '#b0bec5',
   flame: '#ff9800',
   flameCore: '#ffeb3b',
   playerSkin: '#f1c27d',
