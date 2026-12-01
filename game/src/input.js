@@ -6,6 +6,8 @@ export const ACTION_CONFIRM = 'confirm';
 export const ACTION_PAUSE = 'pause';
 export const ACTION_EAT = 'eat';
 export const ACTION_BUILD = 'build';
+export const ACTION_INVENTORY = 'inventory';
+export const ACTION_CHEST = 'chest';
 export const ACTION_SWING = 'swing';
 export const ACTION_MUTE = 'mute';
 export const ACTION_WEAPON = 'weapon';
@@ -20,6 +22,10 @@ const KEY_ACTIONS = {
   E: ACTION_EAT,
   b: ACTION_BUILD,
   B: ACTION_BUILD,
+  i: ACTION_INVENTORY,
+  I: ACTION_INVENTORY,
+  f: ACTION_CHEST,
+  F: ACTION_CHEST,
   m: ACTION_MUTE,
   M: ACTION_MUTE,
   q: ACTION_WEAPON,
@@ -48,7 +54,7 @@ export function createInput(canvas) {
     keys.add(event.key);
     const action = KEY_ACTIONS[event.key];
     if (action) pressed.add(action);
-    if (event.key >= '1' && event.key <= '7') hotbarPressed = Number(event.key);
+    if (event.key >= '1' && event.key <= '9') hotbarPressed = Number(event.key);
     if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault();
     }
