@@ -56,6 +56,14 @@ function placeBear(state, x, y) {
   });
 }
 
+function placeBoss(state, x, y, hp = 30) {
+  state.wolves.push({
+    kind: 'boss', type: 'boss', x, y, hp, maxHp: 30, flash: 0, kx: 0, ky: 0,
+    attackTimer: 0, phase: 1.2, howled: true, lungeT: 0, lunging: 0, fleeT: 0,
+    slideT: 0, summoned: false, bold: true,
+  });
+}
+
 /**
  * Stage one named scene. Returns the screen the renderer should paint.
  * `render` is called with (state, screen) to paint; call it twice so the
@@ -67,8 +75,9 @@ export function stageShot(name, rng, render) {
   let screen = SCREEN_PLAY;
 
   if (name === 'cover') {
-    // DAY combat: hero with a wooden sword mid-swing at a wolf closing in,
-    // lit campfire + wall built, pond and pine grove framing the scene.
+    // DAY combat: hero with a wooden sword mid-swing at THE ALPHA itself —
+    // the boss is the focal point, campfire + tent + wall behind, pond and
+    // pine grove framing the scene, rocky ground and berry field in frame.
     fastForward(state, 18);
     giveStarterKit(state);
     state.inv.wood = 14;
@@ -86,17 +95,18 @@ export function stageShot(name, rng, render) {
     if (tree) { tree.x = 470; tree.y = 372; tree.hits = 2; }
     placeCamp(state, 700, 430);
     placeWallRow(state, 780, 470, 3);
-    placeWolf(state, 612, 388, 'aggressive');
+    placeBoss(state, 640, 388, 22);
     placeWolf(state, 1090, 300, 'scout');
-    state.floats.push({ x: 612, y: 350, text: '-2', color: '#ff5252', life: 1.0 });
-    state.message = 'Day 1 — sword ready, a wolf is closing in!';
+    state.floats.push({ x: 640, y: 300, text: '-2', color: '#ff5252', life: 1.0 });
+    state.message = 'The Pack Leader has come — sword ready!';
     state.messageTimer = 10;
   } else if (name === 'night') {
-    // NIGHT 3: sword in hand, torch lit, a bear + wolves in the firelight,
-    // damage numbers in the air — combat is the focal point.
+    // NIGHT 5: the boss fight. THE ALPHA (wounded, 18/30) + 2 bears + wolves
+    // close in on the firelight, damage numbers in the air, the boss bar
+    // across the bottom — combat is the focal point.
     fastForward(state, FIRST_DAY_SECONDS + NIGHT_SECONDS + DAY_SECONDS + NIGHT_SECONDS + 10);
     giveStarterKit(state);
-    state.day = 3;
+    state.day = 5;
     state.over = false;
     state.nightAlpha = 1;
     state.cold = false; // staged beside the fire (and holding a torch): not cold
@@ -107,21 +117,22 @@ export function stageShot(name, rng, render) {
     state.player.x = 620;
     state.player.y = 400;
     state.inv.torch = 2;
-    state.nightComp = { wolves: 8, bears: 1 };
+    state.nightComp = { wolves: 12, bears: 2, boss: 1 };
     placeCamp(state, 700, 430);
     placeWallRow(state, 780, 470, 3);
     state.wolves = [];
-    placeBear(state, 880, 300);
-    placeWolf(state, 480, 260, 'scout');
+    placeBoss(state, 880, 300, 18);
+    placeBear(state, 480, 260);
+    placeBear(state, 1080, 320);
     placeWolf(state, 940, 560, 'aggressive');
-    placeWolf(state, 1080, 320, 'aggressive');
-    state.wolves[1].hp = 2;
-    state.wolves[1].flash = 0.2;
+    placeWolf(state, 1080, 520, 'scout');
+    state.wolves[3].hp = 2;
+    state.wolves[3].flash = 0.2;
     state.floats.push({ x: 940, y: 520, text: '-2', color: '#ff5252', life: 1.0 });
     state.floats.push({ x: 880, y: 250, text: '-2', color: '#ff5252', life: 0.9 });
     state.hp = 80;
     state.hunger = 55;
-    state.message = 'Night 3 — 8 wolves + 1 bear are hunting!';
+    state.message = 'Night 5 — THE ALPHA has come!';
     state.messageTimer = 10;
   } else if (name === 'build') {
     // Build menu open over a lived-in day camp, with enough for every recipe.
