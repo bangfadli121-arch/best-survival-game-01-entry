@@ -30,8 +30,9 @@ export const WEAPONS = {
   axe: { name: 'Axe', icon: '🪓', damage: 1, range: 72, cooldown: 0.34, arc: 1.9, knock: 260 },
   sword: { name: 'Wooden Sword', icon: '🗡️', damage: 2, range: 86, cooldown: 0.5, arc: 2.2, knock: 330 },
   spear: { name: 'Stone Spear', icon: '🔱', damage: 2, range: 112, cooldown: 0.5, arc: 1.1, knock: 420 },
+  bow: { name: 'Bow', icon: '🏹', damage: 1, range: 260, cooldown: 0.9, arc: 0, knock: 120 },
 };
-export const WEAPON_ORDER = ['axe', 'sword', 'spear'];
+export const WEAPON_ORDER = ['axe', 'sword', 'spear', 'bow'];
 
 /** The bear: big, slow, hits for 2 hearts, ignores firelight fear. */
 export const BEAR = {
@@ -42,13 +43,24 @@ export const BEAR = {
   attackRange: 46,
 };
 
+/** THE ALPHA — the Pack Leader, boss of night 5: huge, hits for 2 hearts,
+ * shrugs off firelight and torches, and howls in reinforcements at half HP. */
+export const BOSS = {
+  name: 'PACK LEADER',
+  hp: 30,
+  speed: 96,
+  attackDamage: 2,
+  attackCooldown: 1.5,
+  attackRange: 52,
+};
+
 /** Night composition: wolves + bears per night, and how many bold wolves. */
 export const NIGHT_COMP = {
-  1: { wolves: 3, bears: 0, bold: 0 },
-  2: { wolves: 5, bears: 0, bold: 1 },
-  3: { wolves: 8, bears: 1, bold: 1 },
-  4: { wolves: 10, bears: 1, bold: 1 },
-  5: { wolves: 12, bears: 2, bold: 1 },
+  1: { wolves: 3, bears: 0, bold: 0, boss: 0 },
+  2: { wolves: 5, bears: 0, bold: 1, boss: 0 },
+  3: { wolves: 8, bears: 1, bold: 1, boss: 0 },
+  4: { wolves: 10, bears: 1, bold: 1, boss: 0 },
+  5: { wolves: 12, bears: 2, bold: 1, boss: 1 },
 };
 
 export const HEARTS_MAX = 5;
@@ -97,6 +109,7 @@ export const RECIPES = [
   { id: 'torch', name: 'Torch', cost: { wood: 2, fiber: 1 }, needsFire: false, desc: 'Carried light. Wolves keep their distance.' },
   { id: 'wall', name: 'Wooden Wall', cost: { wood: 4 }, needsFire: false, desc: 'Blocks wolves. Place it in front of you.' },
   { id: 'trap', name: 'Spike Trap', cost: { wood: 2, fiber: 1 }, needsFire: false, desc: 'Hurts wolves that step on it. One use.' },
+  { id: 'bow', name: 'Bow', cost: { wood: 3, fiber: 2 }, needsFire: false, desc: '1 damage at range. Arrows fly far.' },
   { id: 'meal', name: 'Cooked Meal', cost: { berries: 2 }, needsFire: true, desc: 'Restores 35 hunger. Needs a campfire.' },
 ];
 
