@@ -729,6 +729,25 @@ function drawWall(ctx, wall) {
   ctx.fillRect(wall.x - 22, wall.y - 26, 44, 2);
 }
 
+/** A spike trap: three sharpened stakes on a low wooden frame. */
+function drawTrap(ctx, trap) {
+  groundShadow(ctx, trap.x, trap.y + 3, 18, 4, 0.3);
+  ctx.fillStyle = '#6d4c41';
+  ctx.fillRect(trap.x - 16, trap.y - 2, 32, 4);
+  for (const dx of [-11, 0, 11]) {
+    const sg = ctx.createLinearGradient(trap.x + dx, trap.y - 12, trap.x + dx, trap.y);
+    sg.addColorStop(0, '#eceff1');
+    sg.addColorStop(1, '#90a4ae');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.moveTo(trap.x + dx, trap.y - 13);
+    ctx.lineTo(trap.x + dx + 4, trap.y);
+    ctx.lineTo(trap.x + dx - 4, trap.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
 function drawWolf(ctx, wolf, time, playerX) {
   const bob = Math.sin(wolf.phase) * 2;
   const flash = wolf.flash > 0;
@@ -1725,6 +1744,7 @@ export function createRenderer(canvas) {
         ctx.fill();
       }
       for (const wall of state.walls) drawWall(ctx, wall);
+      for (const trap of state.traps) drawTrap(ctx, trap);
       for (const tree of state.trees) drawTree(ctx, tree, time);
       for (const fire of state.campfires) drawCampfire(ctx, fire);
       // Player and wolves, sorted by y so nearer figures overlap.
