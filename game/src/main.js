@@ -9,15 +9,15 @@
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import {
-  craftRecipe, createWorld, cycleWeapon, eatFood, EVENT_BEAR, EVENT_BOSS, EVENT_BOW, EVENT_CHOP, EVENT_CRAFT, EVENT_EAT,
+  craftRecipe, createWorld, cycleWeapon, depositItem, eatFood, EVENT_BEAR, EVENT_BOSS, EVENT_BOW, EVENT_CHOP, EVENT_CRAFT, EVENT_EAT,
   EVENT_HOWL, EVENT_HURT, EVENT_OVER, EVENT_PICKUP, EVENT_SLAY, EVENT_SWING, EVENT_SWORD_HIT,
-  EVENT_SWORD_SWING, EVENT_WIN, updateWorld,
+  EVENT_SWORD_SWING, EVENT_WIN, nearestChest, updateWorld, withdrawItem,
 } from './world.js';
 import {
-  ACTION_BUILD, ACTION_CONFIRM, ACTION_EAT, ACTION_MUTE, ACTION_PAUSE, ACTION_WEAPON, createInput,
+  ACTION_BUILD, ACTION_CHEST, ACTION_CONFIRM, ACTION_EAT, ACTION_INVENTORY, ACTION_MUTE, ACTION_PAUSE, ACTION_WEAPON, createInput,
 } from './input.js';
 import {
-  buildMenuRect, createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN,
+  buildMenuRect, buildMenuRowRect, createRenderer, hintPillRect, inventoryCellAt, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN,
 } from './render.js';
 import { stageShot } from './shots.js';
 import {
@@ -166,7 +166,55 @@ if (shot) {
         // Build menu: number keys pick a recipe, Enter/click crafts it.
         if (input.wasPressed(ACTION_BUILD)) {
           world.buildOpen = !world.buildOpen;
+          if (world.buildOpen) {
+            world.inventoryOpen = false;
+            world.chestOpen = -1;
+          }
           playClick();
+        }
+        // Backpack (I): toggles the inventory panel, closing build/chest.
+        if (input.wasPressed(ACTION_INVENTORY)) {
+          world.inventoryOpen = !world.inventoryOpen;
+          if (world.inventoryOpen) world.buildOpen = false;
+          else world.chestOpen = -1;
+          playClick();
+        }
+        // Chest (F): open/close the nearest chest within 80 px.
+        if (input.wasPressed(ACTION_CHEST)) {
+          const near = nearestChest(world);
+          if (near >= 0) {
+            if (world.chestOpen === near) {
+              world.chestOpen = -1;
+            } else {
+              world.chestOpen = near;
+              world.inventoryOpen = true;
+              world.buildOpen = false;
+            }
+            playClick();
+          } else {
+            world.message = 'No storage chest nearby — craft one (B)';
+            world.messageTimer = 2;
+          }
+        }
+        // Inventory clicks: pack cell stores into the open chest, chest cell
+        // takes back; the controls pill (bottom right) opens the backpack.
+        if (world.inventoryOpen && input.mouseClicked()) {
+          const m = input.mouse();
+          const hit = inventoryCellAt(world, m.x, m.y);
+          if (hit) {
+            if (hit.zone === 'backpack' && world.chestOpen >= 0) {
+              if (depositItem(world, hit.item)) playClick();
+            } else if (hit.zone === 'chest') {
+              if (withdrawItem(world, hit.item)) playClick();
+            }
+          }
+        } else if (!world.inventoryOpen && !world.buildOpen && input.mouseClicked()) {
+          const m = input.mouse();
+          const pill = hintPillRect();
+          if (m.x >= pill.x && m.x <= pill.x + pill.w && m.y >= pill.y && m.y <= pill.y + pill.h) {
+            world.inventoryOpen = true;
+            playClick();
+          }
         }
         if (input.wasPressed(ACTION_MUTE)) {
           world.muted = toggleMute();
@@ -194,15 +242,16 @@ if (shot) {
           const m = input.mouse();
           const { x: menuX, y: menuY, w: menuW } = buildMenuRect();
           for (let i = 0; i < RECIPES.length; i += 1) {
-            const ry = menuY + 80 + i * 58;
-            if (m.x >= menuX + 18 && m.x <= menuX + menuW - 18 && m.y >= ry && m.y <= ry + 50) {
+            const row = buildMenuRowRect(menuY, i);
+            if (m.x >= menuX + 18 && m.x <= menuX + menuW - 18 && m.y >= row.y && m.y <= row.y + row.h) {
               world.buildSelected = i;
               if (craftRecipe(world, RECIPES[i].id)) world.buildOpen = false;
               break;
             }
           }
         }
-        if (!world.buildOpen) {
+        // The simulation freezes while a menu is open (build or backpack).
+        if (!world.buildOpen && !world.inventoryOpen) {
           let acc = 0;
           while (acc < delta) {
             const step = Math.min(STEP, delta - acc);
