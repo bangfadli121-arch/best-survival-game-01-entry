@@ -10,11 +10,27 @@ import {
 import { craftBlockedReason, phaseInfo } from './world.js';
 
 /** The build menu's rectangle, shared by the renderer and the click
- * hit-test in main.js so the rows always line up. */
+ * hit-test in main.js so the rows always line up. Rows are 46 px tall on a
+ * 52 px pitch, so the 9-row menu (568 px) sits exactly where the 8-row
+ * v4.7 menu sat — clear of the HUD clock and the hotbar. */
+const BUILD_ROW_TOP = 76;
+const BUILD_ROW_PITCH = 52;
+const BUILD_ROW_H = 46;
 export function buildMenuRect() {
   const w = 560;
-  const h = 104 + RECIPES.length * 58;
+  const h = BUILD_ROW_TOP + RECIPES.length * BUILD_ROW_PITCH + 24;
   return { x: (FIELD.width - w) / 2, y: (FIELD.height - h) / 2, w, h };
+}
+/** One recipe row's y + height, shared by the painter and the hit-test. */
+export function buildMenuRowRect(menuY, i) {
+  return { y: menuY + BUILD_ROW_TOP + i * BUILD_ROW_PITCH, h: BUILD_ROW_H };
+}
+
+/** Last controls-hint pill rectangle (set by drawHUD each frame), so a
+ * click on the pill can toggle the backpack. */
+let LAST_HINT_RECT = { x: 0, y: 0, w: 0, h: 0 };
+export function hintPillRect() {
+  return { ...LAST_HINT_RECT };
 }
 
 export const SCREEN_TITLE = 'title';
@@ -1206,6 +1222,371 @@ function drawTrap(ctx, trap) {
   }
 }
 
+/** A storage chest: a wooden box with a gold-trimmed lid. Solid, opened
+ * with F when the player stands close. The open lid + warm glow show it
+ * is the one currently open. */
+function drawChest(ctx, chest, state, index) {
+  const open = state.chestOpen === index;
+  groundShadow(ctx, chest.x, chest.y + 6, 24, 6, 0.36);
+  const x = chest.x - 22;
+  const y = chest.y - 14;
+  // Warm glow spilling out of an open chest.
+  if (open) {
+    const g = ctx.createRadialGradient(chest.x, chest.y - 8, 4, chest.x, chest.y - 8, 40);
+    g.addColorStop(0, 'rgba(255,190,60,0.35)');
+    g.addColorStop(1, 'rgba(255,190,60,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(chest.x, chest.y - 8, 40, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Body: warm wood planks with a dark edge.
+  const bg = ctx.createLinearGradient(x, y, x, y + 30);
+  bg.addColorStop(0, '#8d6e63');
+  bg.addColorStop(0.5, '#7a5230');
+  bg.addColorStop(1, '#5d3d22');
+  ctx.fillStyle = bg;
+  panel(ctx, x, y, 44, 30, 5);
+  ctx.fill();
+  ctx.strokeStyle = '#4a2f18';
+  ctx.lineWidth = 2;
+  panel(ctx, x, y, 44, 30, 5);
+  ctx.stroke();
+  // Plank seams.
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x + 15, y + 2);
+  ctx.lineTo(x + 15, y + 28);
+  ctx.moveTo(x + 29, y + 2);
+  ctx.lineTo(x + 29, y + 28);
+  ctx.stroke();
+  // Lid: gold-trimmed, tilted open when this chest is open.
+  ctx.save();
+  ctx.translate(chest.x, y + 2);
+  if (open) ctx.rotate(-0.5);
+  ctx.fillStyle = '#a67c44';
+  panel(ctx, -22, -10, 44, 12, 5);
+  ctx.fill();
+  ctx.strokeStyle = '#4a2f18';
+  ctx.lineWidth = 2;
+  panel(ctx, -22, -10, 44, 12, 5);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,214,122,0.85)';
+  ctx.fillRect(-22, -2, 44, 2);
+  ctx.restore();
+  // Gold clasp.
+  ctx.fillStyle = '#ffd54f';
+  ctx.fillRect(chest.x - 3, chest.y + 2, 6, 7);
+  ctx.strokeStyle = 'rgba(74,47,24,0.8)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(chest.x - 3, chest.y + 2, 6, 7);
+}
+
+/** "F — Open Chest" prompt above a nearby closed chest. Drawn last in the
+ * world layer (after the actors and the night fog) so the player sprite
+ * and the dark never cover it. */
+function drawChestPrompt(ctx, chest, state) {
+  const near = Math.hypot(state.player.x - chest.x, state.player.y - chest.y) < 80;
+  if (!near) return;
+  const label = 'F — Open Chest';
+  ctx.font = 'bold 12px ' + FONT;
+  const w = ctx.measureText(label).width + 18;
+  ctx.fillStyle = 'rgba(10,14,8,0.65)';
+  panel(ctx, chest.x - w / 2, chest.y - 52, w, 22, 11);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,214,122,0.5)';
+  ctx.lineWidth = 1;
+  panel(ctx, chest.x - w / 2, chest.y - 52, w, 22, 11);
+  ctx.stroke();
+  ctx.fillStyle = '#ffd67a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, chest.x, chest.y - 41);
+  ctx.textBaseline = 'alphabetic';
+}
+
+/** One inventory item, drawn in code (no emoji): a small readable glyph. */
+function drawItemIcon(ctx, id, cx, cy) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.lineCap = 'round';
+  if (id === 'wood') {
+    ctx.fillStyle = '#8d6e63';
+    panel(ctx, -13, -6, 26, 12, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#5d4037';
+    ctx.lineWidth = 1.5;
+    panel(ctx, -13, -6, 26, 12, 6);
+    ctx.stroke();
+    ctx.fillStyle = '#d7ccc8';
+    ctx.beginPath();
+    ctx.arc(12, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#8d6e63';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(12, 0, 2.5, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (id === 'stone') {
+    ctx.fillStyle = '#9aa7b1';
+    ctx.beginPath();
+    ctx.moveTo(-11, 6);
+    ctx.lineTo(-7, -9);
+    ctx.lineTo(5, -11);
+    ctx.lineTo(12, 4);
+    ctx.lineTo(4, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#5d6b76';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(-2, -6, 5, 2.5, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (id === 'berries') {
+    for (const [dx, dy] of [[-7, 3], [6, -4], [7, 6]]) {
+      const g = ctx.createRadialGradient(dx - 1, dy - 1, 0.5, dx, dy, 5);
+      g.addColorStop(0, '#ff8a80');
+      g.addColorStop(0.5, '#e53935');
+      g.addColorStop(1, '#8e0000');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      circle(ctx, dx - 1.2, dy - 1.2, 1.2, 'rgba(255,255,255,0.85)');
+    }
+    ctx.fillStyle = '#43a047';
+    ctx.beginPath();
+    ctx.ellipse(0, -9, 6, 2.5, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (id === 'fiber') {
+    ctx.strokeStyle = '#d9c25a';
+    ctx.lineWidth = 2.5;
+    for (let i = -1; i <= 1; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(i * 6, 10);
+      ctx.quadraticCurveTo(i * 6 + 1, -2, i * 7, -10);
+      ctx.stroke();
+      ctx.fillStyle = '#f2e394';
+      ctx.beginPath();
+      ctx.ellipse(i * 7, -11, 2.4, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (id === 'torch') {
+    ctx.strokeStyle = '#8d6e63';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-4, 10);
+    ctx.lineTo(3, -2);
+    ctx.stroke();
+    ctx.fillStyle = '#ff9800';
+    ctx.beginPath();
+    ctx.moveTo(3, -2);
+    ctx.quadraticCurveTo(-1, -12, 5, -16);
+    ctx.quadraticCurveTo(10, -10, 8, -2);
+    ctx.closePath();
+    ctx.fill();
+    circle(ctx, 4.5, -7, 2, '#ffeb3b');
+  } else if (id === 'meal') {
+    ctx.fillStyle = '#8d6e63';
+    ctx.beginPath();
+    ctx.arc(0, -1, 11, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ff7043';
+    ctx.beginPath();
+    ctx.arc(0, -1, 8.5, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-4, -12);
+    ctx.quadraticCurveTo(-6, -15, -4, -18);
+    ctx.moveTo(3, -12);
+    ctx.quadraticCurveTo(5, -15, 3, -18);
+    ctx.stroke();
+  } else if (id === 'sword') {
+    ctx.save();
+    ctx.rotate(-0.7);
+    ctx.fillStyle = '#8d6e63';
+    ctx.fillRect(-2, 2, 4, 8);
+    ctx.fillStyle = '#ffb300';
+    ctx.fillRect(-7, 0, 14, 3);
+    const g = ctx.createLinearGradient(0, 0, 0, -20);
+    g.addColorStop(0, '#eceff1');
+    g.addColorStop(1, '#90a4ae');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-2.5, 0);
+    ctx.lineTo(0, -20);
+    ctx.lineTo(2.5, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else if (id === 'spear') {
+    ctx.save();
+    ctx.rotate(-0.7);
+    ctx.strokeStyle = '#8d6e63';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 12);
+    ctx.lineTo(0, -8);
+    ctx.stroke();
+    ctx.fillStyle = '#b0bec5';
+    ctx.beginPath();
+    ctx.moveTo(0, -20);
+    ctx.lineTo(-4, -7);
+    ctx.lineTo(4, -7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else if (id === 'bow') {
+    ctx.strokeStyle = '#8d6e63';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(-2, 0, 13, -1.1, 1.1);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,248,231,0.85)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-2 + Math.cos(-1.1) * 13, Math.sin(-1.1) * 13);
+    ctx.lineTo(6, 0);
+    ctx.lineTo(-2 + Math.cos(1.1) * 13, Math.sin(1.1) * 13);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Inventory panel geometry: two 4x4 grids (pack left, chest right) on one
+ * dark glass panel. Shared by the painter and the click hit-test so the
+ * cells always line up. */
+const INV_ITEMS = ['wood', 'stone', 'berries', 'fiber', 'torch', 'meal', 'sword', 'spear', 'bow'];
+const INV_LABELS = {
+  wood: 'Wood', stone: 'Stone', berries: 'Berries', fiber: 'Fiber', torch: 'Torch',
+  meal: 'Meal', sword: 'Sword', spear: 'Spear', bow: 'Bow',
+};
+const CHEST_ITEMS = ['wood', 'stone', 'berries', 'fiber', 'torch', 'meal'];
+const INV_CELL = 60;
+const INV_GAP = 8;
+
+export function inventoryLayout(state) {
+  const x = 320;
+  const y = 180;
+  const w = 640;
+  const h = 360;
+  const gridW = 4 * INV_CELL + 3 * INV_GAP;
+  const gx0 = x + 28;
+  const gx1 = x + w - 28 - gridW;
+  const gy = y + 64;
+  const cells = (gx, ids) => ids.map((id, i) => ({
+    id,
+    x: gx + (i % 4) * (INV_CELL + INV_GAP),
+    y: gy + Math.floor(i / 4) * (INV_CELL + INV_GAP),
+    w: INV_CELL,
+    h: INV_CELL,
+  }));
+  const backpack = cells(gx0, [...INV_ITEMS, null, null, null, null, null, null, null]);
+  const chest = state.chestOpen >= 0
+    ? cells(gx1, [...CHEST_ITEMS, null, null, null, null, null, null, null, null, null, null])
+    : [];
+  return { x, y, w, h, gx0, gx1, gy, backpack, chest };
+}
+
+/** Which inventory cell (if any) sits under a logical mouse point. */
+export function inventoryCellAt(state, mx, my) {
+  if (!state.inventoryOpen) return null;
+  const L = inventoryLayout(state);
+  for (const c of L.backpack) {
+    if (c.id && mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h) {
+      return { zone: 'backpack', item: c.id };
+    }
+  }
+  for (const c of L.chest) {
+    if (c.id && mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h) {
+      return { zone: 'chest', item: c.id };
+    }
+  }
+  return null;
+}
+
+function drawInvGrid(ctx, cells, counts) {
+  for (const c of cells) {
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    panel(ctx, c.x, c.y, c.w, c.h, 6);
+    ctx.fill();
+    ctx.strokeStyle = c.id ? 'rgba(255,214,122,0.35)' : 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    panel(ctx, c.x, c.y, c.w, c.h, 6);
+    ctx.stroke();
+    if (!c.id) continue;
+    drawItemIcon(ctx, c.id, c.x + c.w / 2, c.y + c.h / 2 - 6);
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 9px ' + FONT;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText(INV_LABELS[c.id], c.x + c.w / 2, c.y + c.h - 6);
+    const n = counts[c.id] || 0;
+    if (n > 0) {
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 13px ' + FONT;
+      ctx.fillStyle = '#ffd67a';
+      ctx.fillText(String(n), c.x + c.w - 6, c.y + 16);
+    }
+  }
+}
+
+/** The backpack panel (I): the 4x4 pack grid, and the open chest's grid
+ * beside it. Click a pack item to store it, a chest item to take it back. */
+function drawInventoryPanel(ctx, state) {
+  ctx.fillStyle = 'rgba(5,8,5,0.55)';
+  ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+  const L = inventoryLayout(state);
+  glassPanel(ctx, L.x, L.y, L.w, L.h, 14);
+  ctx.textAlign = 'left';
+  ctx.save();
+  ctx.shadowColor = 'rgba(255,180,0,0.7)';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 22px ' + FONT;
+  ctx.fillText('Backpack', L.x + 28, L.y + 38);
+  ctx.restore();
+  hairlineH(ctx, L.x + 28, L.x + L.w - 28, L.y + 50);
+  drawInvGrid(ctx, L.backpack, state.inv);
+  if (state.chestOpen >= 0) {
+    const chest = state.chests[state.chestOpen];
+    ctx.textAlign = 'left';
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,180,0,0.7)';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = GOLD;
+    ctx.font = 'bold 22px ' + FONT;
+    ctx.fillText('Storage Chest', L.gx1, L.y + 38);
+    ctx.restore();
+    drawInvGrid(ctx, L.chest, chest ? chest.items : {});
+    ctx.textAlign = 'center';
+    ctx.font = '12px ' + FONT;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText('Click a pack item to store it  •  Click a chest item to take it back  •  I to close', FIELD.width / 2, L.y + L.h - 16);
+  } else {
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 16px ' + FONT;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText('Storage Chest', L.gx1, L.y + 38);
+    ctx.font = '13px ' + FONT;
+    ctx.fillStyle = 'rgba(215,201,168,0.85)';
+    ctx.fillText('No chest open.', L.gx1, L.y + 84);
+    ctx.fillText('Craft a Storage Chest (B),', L.gx1, L.y + 108);
+    ctx.fillText('place it, stand close', L.gx1, L.y + 128);
+    ctx.fillText('and press F to open it.', L.gx1, L.y + 148);
+    ctx.textAlign = 'center';
+    ctx.font = '12px ' + FONT;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText('Weapons stay on you — only resources go in the chest  •  I to close', FIELD.width / 2, L.y + L.h - 16);
+  }
+}
+
 /** The boss's nameplate: "PACK LEADER" in gold over a wide HP bar, drawn in
  * screen space so it stays readable whatever the sprite scale is. v4.5:
  * bigger text with a red-hot glow, so THE ALPHA reads as the threat. */
@@ -2089,6 +2470,11 @@ function drawHUD(ctx, state, screen) {
     ctx.arc(mx(fire.x), my(fire.y), 3, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Storage chests read as brown squares on the map.
+  for (const chest of state.chests || []) {
+    ctx.fillStyle = '#a1887f';
+    ctx.fillRect(mx(chest.x) - 2, my(chest.y) - 2, 4, 4);
+  }
   for (const w of state.wolves) {
     if (w.hp <= 0) continue;
     ctx.fillStyle = w.kind === 'boss' ? '#ff3d00' : w.kind === 'bear' ? '#ff7043' : '#ef5350';
@@ -2201,12 +2587,13 @@ function drawHUD(ctx, state, screen) {
   }
 
   // --- controls hint, tucked into a quiet pill at the bottom right ---
-  const hint = `${state.muted ? '🔇 ' : ''}WASD move  •  Click / Space attack  •  Q weapon  •  E eat  •  B build  •  M ${state.muted ? 'unmute' : 'mute'}  •  P pause`;
+  const hint = `${state.muted ? '🔇 ' : ''}WASD move  •  Click attack  •  Q weapon  •  E eat  •  B build  •  I bag  •  P pause`;
   ctx.font = '11px ' + FONT;
   ctx.textAlign = 'left';
   const hintW = ctx.measureText(hint).width + 24;
   const hintX = FIELD.width - 14 - hintW;
   const hintY = FIELD.height - 40;
+  LAST_HINT_RECT = { x: hintX, y: hintY, w: hintW, h: 26 };
   ctx.fillStyle = 'rgba(10,14,8,0.45)';
   panel(ctx, hintX, hintY, hintW, 26, 13);
   ctx.fill();
@@ -2236,41 +2623,41 @@ function drawBuildMenu(ctx, state) {
   ctx.fillText(`Click a recipe or press 1-${RECIPES.length} to craft it  •  B to close`, FIELD.width / 2, y + 62);
   hairlineH(ctx, x + 24, x + w - 24, y + 72);
   RECIPES.forEach((recipe, i) => {
-    const ry = y + 80 + i * 58;
+    const ry = buildMenuRowRect(y, i).y;
     const blocked = craftBlockedReason(state, recipe);
     const selected = state.buildSelected === i;
     ctx.fillStyle = selected ? 'rgba(255,214,122,0.16)' : 'rgba(255,255,255,0.05)';
-    panel(ctx, x + 18, ry, w - 36, 50, 8);
+    panel(ctx, x + 18, ry, w - 36, BUILD_ROW_H, 8);
     ctx.fill();
     ctx.strokeStyle = selected ? GOLD : 'rgba(255,255,255,0.12)';
     ctx.lineWidth = selected ? 2 : 1;
-    panel(ctx, x + 18, ry, w - 36, 50, 8);
+    panel(ctx, x + 18, ry, w - 36, BUILD_ROW_H, 8);
     ctx.stroke();
     // Number badge: gold ring + numeral, so the row reads at a glance.
     ctx.beginPath();
-    ctx.arc(x + 36, ry + 25, 10, 0, Math.PI * 2);
+    ctx.arc(x + 36, ry + 23, 10, 0, Math.PI * 2);
     ctx.strokeStyle = selected ? GOLD : 'rgba(255,214,122,0.45)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.fillStyle = selected ? GOLD : GOLD_DIM;
     ctx.font = 'bold 12px ' + FONT;
     ctx.textAlign = 'center';
-    ctx.fillText(String(i + 1), x + 36, ry + 25);
+    ctx.fillText(String(i + 1), x + 36, ry + 23);
     ctx.textAlign = 'left';
     ctx.fillStyle = PALETTE.text;
     ctx.font = 'bold 16px ' + FONT;
-    ctx.fillText(recipe.name, x + 56, ry + 20);
+    ctx.fillText(recipe.name, x + 56, ry + 18);
     ctx.font = '12px ' + FONT;
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText(recipe.desc, x + 56, ry + 38);
+    ctx.fillText(recipe.desc, x + 56, ry + 34);
     const cost = Object.entries(recipe.cost).map(([k, v]) => `${v} ${k}`).join(' + ');
     ctx.textAlign = 'right';
     ctx.font = 'bold 13px ' + FONT;
     ctx.fillStyle = blocked ? '#ef9a9a' : '#a5d6a7';
-    ctx.fillText(blocked || cost, x + w - 34, ry + 20);
+    ctx.fillText(blocked || cost, x + w - 34, ry + 18);
     ctx.font = '12px ' + FONT;
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText(blocked ? cost : 'ready', x + w - 34, ry + 38);
+    ctx.fillText(blocked ? cost : 'ready', x + w - 34, ry + 34);
   });
 }
 
@@ -2512,6 +2899,7 @@ export function createRenderer(canvas) {
       }
       for (const wall of state.walls) drawWall(ctx, wall);
       for (const trap of state.traps) drawTrap(ctx, trap);
+      for (let i = 0; i < state.chests.length; i += 1) drawChest(ctx, state.chests[i], state, i);
       for (const tree of state.trees) drawTree(ctx, tree, time);
       for (const lm of state.landmarks || []) drawLandmark(ctx, lm);
       for (const fire of state.campfires) drawCampfire(ctx, fire);
@@ -2570,6 +2958,11 @@ export function createRenderer(canvas) {
         ctx.restore();
       }
       ctx.globalAlpha = 1;
+      // Chest prompt, last in the world layer so the player sprite and the
+      // night fog never cover it.
+      for (let i = 0; i < state.chests.length; i += 1) {
+        if (state.chestOpen !== i) drawChestPrompt(ctx, state.chests[i], state);
+      }
       ctx.restore();
 
       if (screen === SCREEN_TITLE) {
@@ -2578,6 +2971,7 @@ export function createRenderer(canvas) {
       }
       drawHUD(ctx, state, screen);
       if (state.buildOpen) drawBuildMenu(ctx, state);
+      if (state.inventoryOpen) drawInventoryPanel(ctx, state);
       if (screen === SCREEN_PAUSED) {
         ctx.fillStyle = 'rgba(0,0,0,0.5)';
         ctx.fillRect(0, 0, FIELD.width, FIELD.height);
