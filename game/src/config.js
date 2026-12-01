@@ -110,6 +110,7 @@ export const RECIPES = [
   { id: 'wall', name: 'Wooden Wall', cost: { wood: 4 }, needsFire: false, desc: 'Blocks wolves. Place it in front of you.' },
   { id: 'trap', name: 'Spike Trap', cost: { wood: 2, fiber: 1 }, needsFire: false, desc: 'Hurts wolves that step on it. One use.' },
   { id: 'bow', name: 'Bow', cost: { wood: 3, fiber: 2 }, needsFire: false, desc: '1 damage at range. Arrows fly far.' },
+  { id: 'chest', name: 'Storage Chest', cost: { wood: 5 }, needsFire: false, desc: 'Store items. Open it nearby to deposit / take back.' },
   { id: 'meal', name: 'Cooked Meal', cost: { berries: 2 }, needsFire: true, desc: 'Restores 35 hunger. Needs a campfire.' },
 ];
 
