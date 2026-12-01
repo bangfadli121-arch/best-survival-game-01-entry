@@ -84,6 +84,12 @@ export function playSwordSwing() {
   tone(880, 0.09, 'sine', 320, 0.18);
 }
 
+/** A bow loosed: a quick twang and a whoosh. */
+export function playBow() {
+  tone(1400, 0.08, 'triangle', 300, 0.3);
+  noiseBurst(0.09, 2800, 0.2);
+}
+
 /** Blade connecting with fur: a metallic clang + thud. */
 export function playSwordHit() {
   tone(220, 0.12, 'square', 110, 0.35);
