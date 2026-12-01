@@ -9,7 +9,7 @@
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import {
-  craftRecipe, createWorld, cycleWeapon, depositItem, eatFood, EVENT_BEAR, EVENT_BOSS, EVENT_BOW, EVENT_CHOP, EVENT_CRAFT, EVENT_EAT,
+  craftRecipe, createWorld, cycleWeapon, depositItem, eatFood, eatGoldenApple, EVENT_BEAR, EVENT_BOSS, EVENT_BOW, EVENT_CHOP, EVENT_CRAFT, EVENT_EAT,
   EVENT_HOWL, EVENT_HURT, EVENT_OVER, EVENT_PICKUP, EVENT_SLAY, EVENT_SWING, EVENT_SWORD_HIT,
   EVENT_SWORD_SWING, EVENT_WIN, nearestChest, updateWorld, withdrawItem,
 } from './world.js';
@@ -197,12 +197,16 @@ if (shot) {
           }
         }
         // Inventory clicks: pack cell stores into the open chest, chest cell
-        // takes back; the controls pill (bottom right) opens the backpack.
+        // takes back; a Golden Apple in the pack is eaten on click — unless
+        // a chest is open, where the click stores it like any resource.
+        // The controls pill (bottom right) opens the backpack.
         if (world.inventoryOpen && input.mouseClicked()) {
           const m = input.mouse();
           const hit = inventoryCellAt(world, m.x, m.y);
           if (hit) {
-            if (hit.zone === 'backpack' && world.chestOpen >= 0) {
+            if (hit.zone === 'backpack' && hit.item === 'golden_apple' && world.chestOpen < 0) {
+              if (eatGoldenApple(world)) playEat();
+            } else if (hit.zone === 'backpack' && world.chestOpen >= 0) {
               if (depositItem(world, hit.item)) playClick();
             } else if (hit.zone === 'chest') {
               if (withdrawItem(world, hit.item)) playClick();
